@@ -49,35 +49,25 @@ void main() {
     });
 
     test('LRC 正的 [offset] 让歌词提前：有效时间为时间戳减去 offset', () {
-      final result = service.parseText(
-        '[offset:250]\n[00:01.00]第一句\n[00:05.00]第二句',
-        extension: 'lrc',
-      );
+      const text = '[offset:250]\n[00:01.00]第一句\n[00:05.00]第二句';
+      final result = service.parseText(text, extension: 'lrc');
       final document = result.document;
       final offset = document.globalOffset ?? Duration.zero;
 
-      expect(
-        document.lines[0].startTime + offset,
-        const Duration(milliseconds: 750),
-      );
-      expect(
-        document.lines[1].startTime + offset,
-        const Duration(milliseconds: 4750),
-      );
+      final firstStart = document.lines[0].startTime + offset;
+      expect(firstStart, const Duration(milliseconds: 750));
+      final secondStart = document.lines[1].startTime + offset;
+      expect(secondStart, const Duration(milliseconds: 4750));
     });
 
     test('LRC 负 [offset] 让歌词推迟：有效时间加上其绝对值', () {
-      final result = service.parseText(
-        '[offset:-250]\n[00:01.00]第一句\n[00:05.00]第二句',
-        extension: 'lrc',
-      );
+      const text = '[offset:-250]\n[00:01.00]第一句\n[00:05.00]第二句';
+      final result = service.parseText(text, extension: 'lrc');
       final document = result.document;
       final offset = document.globalOffset ?? Duration.zero;
 
-      expect(
-        document.lines[0].startTime + offset,
-        const Duration(milliseconds: 1250),
-      );
+      final firstStart = document.lines[0].startTime + offset;
+      expect(firstStart, const Duration(milliseconds: 1250));
     });
 
     test('parses SRT multiline cues', () {

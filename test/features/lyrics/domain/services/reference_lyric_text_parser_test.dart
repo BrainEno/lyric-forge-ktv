@@ -124,9 +124,8 @@ void main() {
     test('LRC 正 offset 提前到负时间时钳制到零', () {
       // [offset:500] advances the lines by 500 ms, so the first line at 200 ms
       // would start before zero and is clamped.
-      final input = parser.parsePasted(
-        '[offset:500]\n[00:00.20]第一句\n[00:03.00]第二句\n',
-      );
+      const text = '[offset:500]\n[00:00.20]第一句\n[00:03.00]第二句\n';
+      final input = parser.parsePasted(text);
 
       expect(input.offset, const Duration(milliseconds: -500));
       expect(input.lines[0].startTime, Duration.zero);

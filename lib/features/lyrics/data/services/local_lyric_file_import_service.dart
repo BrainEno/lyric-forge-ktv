@@ -225,12 +225,11 @@ class LocalLyricFileImportService implements LyricFileImportService {
         .map((issue) => issue.message)
         .toList(growable: false);
 
+    final globalOffsetDuration = Duration(milliseconds: globalOffsetMs);
     final document = LyricDocument(
       language: language,
       lines: lines,
-      globalOffset: globalOffsetMs == 0
-          ? null
-          : Duration(milliseconds: globalOffsetMs),
+      globalOffset: globalOffsetMs == 0 ? null : globalOffsetDuration,
       metadata: _metadata(
         format: 'lrc',
         sourcePath: sourcePath,
