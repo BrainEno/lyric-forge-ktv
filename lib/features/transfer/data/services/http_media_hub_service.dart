@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../domain/models/media_hub_session.dart';
 import '../../domain/models/shared_audio_track.dart';
 import '../../domain/services/media_hub_service.dart';
+import '../../../../core/diagnostics/app_logger.dart';
 import 'http_media_hub_disk_space_probe.dart';
 import 'http_media_hub_incoming_upload_handler.dart';
 import 'http_media_hub_media_responder.dart';
@@ -70,6 +71,9 @@ class HttpMediaHubService implements MediaHubService {
       StreamController<MediaHubState>.broadcast();
 
   final List<HttpServer> _servers = <HttpServer>[];
+  // Start/stop requests run one at a time so overlapping calls cannot both
+  // bind servers or both attach listeners to the same server.
+  Future<void> _lifecycleQueue = Future<void>.value();
   Map<String, SharedAudioTrack> _tracks = const {};
   MediaHubState _state = const MediaHubState.stopped();
 
@@ -127,8 +131,20 @@ class HttpMediaHubService implements MediaHubService {
   bool get isRunning => _servers.isNotEmpty && _state.isRunning;
 
   @override
-  Future<MediaHubSession> startSharing(List<SharedAudioTrack> tracks) async {
-    await stopSharing();
+  Future<MediaHubSession> startSharing(List<SharedAudioTrack> tracks) {
+    return _serialized(() => _startSharingLocked(tracks));
+  }
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final run = _lifecycleQueue.then((_) => action());
+    _lifecycleQueue = run.then<void>((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<MediaHubSession> _startSharingLocked(
+    List<SharedAudioTrack> tracks,
+  ) async {
+    await _stopSharingLocked();
     _emit(const MediaHubState(status: MediaHubStatus.starting));
 
     try {
@@ -202,7 +218,9 @@ class HttpMediaHubService implements MediaHubService {
   }
 
   @override
-  Future<void> stopSharing() async {
+  Future<void> stopSharing() => _serialized(_stopSharingLocked);
+
+  Future<void> _stopSharingLocked() async {
     final servers = List<HttpServer>.from(_servers);
     _servers.clear();
     _tracks = const {};
@@ -471,11 +489,18 @@ class HttpMediaHubService implements MediaHubService {
       await _writeJson(request.response, HttpStatus.notFound, {
         'error': 'not_found',
       });
-    } catch (error) {
+    } catch (error, stackTrace) {
+      // The detail stays in the local log; the authenticated peer only gets a
+      // fixed error code.
+      appLog.warning(
+        'media_hub',
+        'request failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
       try {
         await _writeJson(request.response, HttpStatus.internalServerError, {
           'error': 'internal_error',
-          'message': error.toString(),
         });
       } catch (_) {
         await request.response.close();
