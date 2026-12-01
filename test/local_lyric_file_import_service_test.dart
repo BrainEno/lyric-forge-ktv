@@ -66,7 +66,7 @@ void main() {
       );
     });
 
-    test('LRC 负的 [offset] 让歌词推迟：有效时间为时间戳加上 offset 绝对值', () {
+    test('LRC 负 [offset] 让歌词推迟：有效时间加上其绝对值', () {
       final result = service.parseText(
         '[offset:-250]\n[00:01.00]第一句\n[00:05.00]第二句',
         extension: 'lrc',
