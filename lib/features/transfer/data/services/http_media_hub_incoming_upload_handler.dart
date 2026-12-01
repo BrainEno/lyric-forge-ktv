@@ -545,10 +545,6 @@ class HttpMediaHubIncomingUploadHandler {
     while (name.startsWith('.')) {
       name = name.substring(1);
     }
-    // Windows does not allow file names that end in a dot or a space.
-    while (name.endsWith('.') || name.endsWith(' ')) {
-      name = name.substring(0, name.length - 1);
-    }
     // Windows reserves these device names even when an extension follows
     // (for example CON.mp3), so they are stored with a leading underscore.
     if (_windowsReservedName.hasMatch(name.split('.').first)) {
