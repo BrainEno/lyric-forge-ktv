@@ -36,7 +36,9 @@ void main() {
       expect(result.title, '夜に駆ける');
       expect(result.artist, 'YOASOBI');
       expect(result.album, 'THE BOOK');
-      expect(result.document.globalOffset, const Duration(milliseconds: 250));
+      // [offset:250] advances the lyrics by 250 ms, so the stored global offset
+      // is negative (effective time = timestamp + globalOffset).
+      expect(result.document.globalOffset, const Duration(milliseconds: -250));
       expect(result.document.lines, hasLength(3));
       expect(result.document.lines[0].startTime, const Duration(seconds: 1));
       expect(
@@ -44,6 +46,28 @@ void main() {
         const Duration(seconds: 3, milliseconds: 500),
       );
       expect(result.document.lines[2].text, '二人だけの空が広がる夜に');
+    });
+
+    test('LRC 正的 [offset] 让歌词提前：有效时间为时间戳减去 offset', () {
+      const text = '[offset:250]\n[00:01.00]第一句\n[00:05.00]第二句';
+      final result = service.parseText(text, extension: 'lrc');
+      final document = result.document;
+      final offset = document.globalOffset ?? Duration.zero;
+
+      final firstStart = document.lines[0].startTime + offset;
+      expect(firstStart, const Duration(milliseconds: 750));
+      final secondStart = document.lines[1].startTime + offset;
+      expect(secondStart, const Duration(milliseconds: 4750));
+    });
+
+    test('LRC 负 [offset] 让歌词推迟：有效时间加上其绝对值', () {
+      const text = '[offset:-250]\n[00:01.00]第一句\n[00:05.00]第二句';
+      final result = service.parseText(text, extension: 'lrc');
+      final document = result.document;
+      final offset = document.globalOffset ?? Duration.zero;
+
+      final firstStart = document.lines[0].startTime + offset;
+      expect(firstStart, const Duration(milliseconds: 1250));
     });
 
     test('parses SRT multiline cues', () {
@@ -105,17 +129,12 @@ void main() {
     });
 
     test('keeps plain text explicitly unsynchronised', () {
-      final result = service.parseText(
-        '第一句\n\n第二句\n第三句',
-        extension: 'txt',
-      );
+      final result = service.parseText('第一句\n\n第二句\n第三句', extension: 'txt');
 
       expect(result.format, LyricImportFormat.plainText);
       expect(result.document.lines, hasLength(3));
       expect(
-        result.document.lines.every(
-          (line) => line.startTime == Duration.zero,
-        ),
+        result.document.lines.every((line) => line.startTime == Duration.zero),
         isTrue,
       );
       expect(result.document.metadata['timed'], isFalse);
@@ -150,7 +169,9 @@ void main() {
     });
 
     test('rejects unsupported lyric formats', () async {
-      final file = File('${directory.path}${Platform.pathSeparator}lyrics.docx');
+      final file = File(
+        '${directory.path}${Platform.pathSeparator}lyrics.docx',
+      );
       await file.writeAsString('not lyrics');
 
       await expectLater(

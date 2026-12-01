@@ -61,3 +61,7 @@ Classic LRC is a start-time lyric format. It does not reliably preserve all Elys
 - future word-level or phoneme-level timing data
 
 When an exported LRC is imported again, line end times are inferred from the next line start (or a fallback duration for the final line), and the already-applied global offset is flattened into the imported line timestamps. The re-imported lyrics therefore keep equivalent playback alignment, but they do not reconstruct the original line-time/offset decomposition. Use the Elysium Player project as the lossless editable master and LRC as the interoperable playback export.
+
+## Importing `[offset]`
+
+When an LRC file carries `[offset:N]`, Elysium Player follows the common LRC convention: a positive `N` shows every line `N` ms earlier, so the playback time is `timestamp - N`. The importer stores this as `LyricDocument.globalOffset = -N`, because the global offset is added to each timestamp (decision D-078). Reference lyric text pasted with an `[offset]` tag follows the same rule.

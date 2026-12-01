@@ -139,8 +139,12 @@ class LocalLyricFileImportService implements LyricFileImportService {
     final album = _lrcMetadata(text, 'al');
     final language =
         _lrcMetadata(text, 'lang') ?? _lrcMetadata(text, 'language') ?? 'und';
+    // LRC `[offset:N]` shows every line N ms earlier when N is positive, so
+    // the playback time is `timestamp - N`. LyricDocument.globalOffset is
+    // added to the timestamp, hence the negated value (decision D-078).
     final offsetText = _lrcMetadata(text, 'offset');
-    final offset = int.tryParse(offsetText ?? '') ?? 0;
+    final lrcOffset = int.tryParse(offsetText ?? '') ?? 0;
+    final globalOffsetMs = -lrcOffset;
     final entries = <_TimedText>[];
     // A timestamp with no text is an end marker: players clear the lyric
     // there (Elysium Player writes them before interludes).
@@ -221,10 +225,11 @@ class LocalLyricFileImportService implements LyricFileImportService {
         .map((issue) => issue.message)
         .toList(growable: false);
 
+    final globalOffsetDuration = Duration(milliseconds: globalOffsetMs);
     final document = LyricDocument(
       language: language,
       lines: lines,
-      globalOffset: offset == 0 ? null : Duration(milliseconds: offset),
+      globalOffset: globalOffsetMs == 0 ? null : globalOffsetDuration,
       metadata: _metadata(
         format: 'lrc',
         sourcePath: sourcePath,
