@@ -129,17 +129,12 @@ void main() {
     });
 
     test('keeps plain text explicitly unsynchronised', () {
-      final result = service.parseText(
-        '第一句\n\n第二句\n第三句',
-        extension: 'txt',
-      );
+      final result = service.parseText('第一句\n\n第二句\n第三句', extension: 'txt');
 
       expect(result.format, LyricImportFormat.plainText);
       expect(result.document.lines, hasLength(3));
       expect(
-        result.document.lines.every(
-          (line) => line.startTime == Duration.zero,
-        ),
+        result.document.lines.every((line) => line.startTime == Duration.zero),
         isTrue,
       );
       expect(result.document.metadata['timed'], isFalse);
@@ -174,7 +169,9 @@ void main() {
     });
 
     test('rejects unsupported lyric formats', () async {
-      final file = File('${directory.path}${Platform.pathSeparator}lyrics.docx');
+      final file = File(
+        '${directory.path}${Platform.pathSeparator}lyrics.docx',
+      );
       await file.writeAsString('not lyrics');
 
       await expectLater(
