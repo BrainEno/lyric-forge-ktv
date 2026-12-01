@@ -108,15 +108,29 @@ void main() {
       expect(input.lines[1].endTime, const Duration(milliseconds: 10500));
     });
 
-    test('LRC offset 标签与用户偏移叠加，负偏移不小于零', () {
+    test('LRC offset 标签与用户偏移叠加：正 offset 提前，负 offset 推迟', () {
+      // [offset:-500] delays the lines by 500 ms; the user's -100 ms nudges
+      // them back, so the total shift is +400 ms.
       final input = parser.parsePasted(
         '[offset:-500]\n[00:00.20]第一句\n[00:03.00]第二句\n',
         offset: const Duration(milliseconds: -100),
       );
 
-      expect(input.offset, const Duration(milliseconds: -600));
+      expect(input.offset, const Duration(milliseconds: 400));
+      expect(input.lines[0].startTime, const Duration(milliseconds: 600));
+      expect(input.lines[0].endTime, const Duration(milliseconds: 3400));
+    });
+
+    test('LRC 正 offset 提前到负时间时钳制到零', () {
+      // [offset:500] advances the lines by 500 ms, so the first line at 200 ms
+      // would start before zero and is clamped.
+      final input = parser.parsePasted(
+        '[offset:500]\n[00:00.20]第一句\n[00:03.00]第二句\n',
+      );
+
+      expect(input.offset, const Duration(milliseconds: -500));
       expect(input.lines[0].startTime, Duration.zero);
-      expect(input.lines[0].endTime, const Duration(milliseconds: 2400));
+      expect(input.lines[0].endTime, const Duration(milliseconds: 2500));
     });
 
     test('LRC 重复时间戳作为冲突原样传给审核界面', () {

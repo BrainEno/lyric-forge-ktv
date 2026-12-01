@@ -1349,3 +1349,12 @@
 - 影响：`LocalLibraryExplorerSong` 成为公开呈现模型；新公开的列表／网格／空状态组件可通过参数及回调组合，不反向依赖页面。
 - 状态：生效
 - 来源：第五十七轮；[工作日志](log/entries/2026-11-18-2305-split-local-library-explorer-screen.md)
+
+## D-078 导入 LRC `[offset:]` 采用标准方向：正值让歌词提前
+
+- 日期：2026-12-01
+- 背景：导入器与参考歌词解析器把 `[offset:N]` 当作加法偏移（有效时间 = 时间戳 + N），与 LRC 常见约定相反（正值使歌词提前，有效时间 = 时间戳 − N），带 offset 的第三方 LRC 会整体偏移 2×N。D-001 只约束导出，没有约束导入方向。
+- 决定：导入时把 `[offset:N]` 转为 `LyricDocument.globalOffset = -N`，参考歌词解析沿用同一约定。导出仍按 D-001 烘焙时间戳，不写 `[offset]`。
+- 影响：导入后的 `globalOffset` 符号与旧版本相反。已保存、由旧版本导入的工程不会自动修正，需要按需重新导入。
+- 状态：生效（取代导入方向的隐含约定；D-001 保持不变）
+- 来源：Issue [#525](https://github.com/BrainEno/lyric-forge-ktv/issues/525)
