@@ -31,7 +31,6 @@ enum LyricProofreadExplanationCode {
   referenceFirstGuidance,
   referenceAlignmentBudgetExceeded,
   referenceInputWarnings,
-  forcedAlignmentIgnoredByReference,
   secondaryTranscriptIgnoredByReference,
   referenceIgnoredByAsr,
   automaticFallbackToAsr,

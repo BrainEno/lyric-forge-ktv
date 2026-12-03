@@ -1,0 +1,222 @@
+name: App release
+
+# Builds the Windows, macOS and iOS apps and publishes them to a GitHub
+# Release. Runs when a `v*` tag is pushed, or manually for an existing tag.
+#
+# Artifacts:
+# - Windows: zip of the Release folder (run ElysiumPlayer.exe).
+# - macOS: zip of Elysium Player.app. The app is NOT notarized; Gatekeeper
+#   blocks it on first launch. Right-click > Open, or remove the quarantine
+#   flag with `xattr -dr com.apple.quarantine "Elysium Player.app"`.
+# - iOS: UNSIGNED .ipa. Re-sign it (Sideloadly, AltStore, or your own
+#   certificate) before installing it on a device.
+#
+# The publish job refuses to run unless the tagged commit passed the
+# Flutter Quality Gate (flutter-quality.yml) with a successful run.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish, such as v1.0.0-rc.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - id: tag
+        env:
+          TAG_INPUT: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="$TAG_INPUT"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::tag must look like v1.2.3 or v1.2.3-rc.1, got '$tag'"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: resolve
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build windows --release
+      - name: Package Windows app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'build/windows/x64/runner/Release'
+          if (-not (Test-Path "$dir/ElysiumPlayer.exe")) {
+            throw "ElysiumPlayer.exe not found in $dir"
+          }
+          $name = "ElysiumPlayer-$env:TAG-windows-x64.zip"
+          Compress-Archive -Path "$dir/*" -DestinationPath $name
+          Write-Output "packaged $name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: ElysiumPlayer-*-windows-x64.zip
+          retention-days: 14
+          if-no-files-found: error
+
+  macos:
+    needs: resolve
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build macos --release
+      - name: Package macOS app
+        run: |
+          set -euo pipefail
+          app="build/macos/Build/Products/Release/Elysium Player.app"
+          test -d "$app"
+          name="ElysiumPlayer-${TAG}-macos.zip"
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$name"
+          echo "packaged $name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-app
+          path: ElysiumPlayer-*-macos.zip
+          retention-days: 14
+          if-no-files-found: error
+
+  ios:
+    needs: resolve
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - name: Build iOS release (no code signing)
+        run: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          app="build/ios/iphoneos/Runner.app"
+          test -d "$app"
+          name="ElysiumPlayer-${TAG}-ios-unsigned.ipa"
+          rm -rf Payload && mkdir Payload
+          cp -R "$app" Payload/
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent Payload "$name"
+          rm -rf Payload
+          echo "packaged $name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-app
+          path: ElysiumPlayer-*-ios-unsigned.ipa
+          retention-days: 14
+          if-no-files-found: error
+
+  publish:
+    needs: [resolve, windows, macos, ios]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # Needed to read the Flutter Quality Gate runs for the tagged commit.
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+      SHA: ${{ needs.resolve.outputs.sha }}
+    steps:
+      # gh needs a git checkout to resolve the release target; the tag is
+      # pinned to the same commit the builds used.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-app'
+          merge-multiple: true
+      - name: Require a passing Flutter Quality Gate for this commit
+        run: |
+          set -euo pipefail
+          passed=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/flutter-quality.yml/runs?head_sha=${SHA}&status=success" \
+            --jq '.total_count')
+          if [ "$passed" -lt 1 ]; then
+            echo "::error::no successful Flutter Quality Gate run for ${SHA}; refusing to publish ${TAG}"
+            exit 1
+          fi
+          echo "Flutter Quality Gate passed for ${SHA} (${passed} run(s))"
+      - name: Publish GitHub Release
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(ElysiumPlayer-*)
+          if [ "${#assets[@]}" -ne 3 ]; then
+            echo "::error::expected 3 artifacts, found ${#assets[@]}: ${assets[*]}"
+            exit 1
+          fi
+          prerelease_flag=()
+          case "$TAG" in *-*) prerelease_flag=(--prerelease) ;; esac
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Elysium Player $TAG, built from commit $SHA.
+
+          - ElysiumPlayer-${TAG}-windows-x64.zip: Windows x64 build.
+          - ElysiumPlayer-${TAG}-macos.zip: macOS build, not notarized. Right-click > Open on first launch.
+          - ElysiumPlayer-${TAG}-ios-unsigned.ipa: unsigned iOS build. Re-sign before installing.
+          EOF
+          # Keep gh's own output and surface it as an annotation: step logs
+          # are not always readable, annotations are.
+          report() {
+            local out="$1"
+            printf '%s' "$out" | tr '\r\n' '  ' | head -c 900
+          }
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if ! out=$(gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber 2>&1); then
+              echo "::error::gh release upload failed: $(report "$out")"
+              exit 1
+            fi
+          else
+            if ! out=$(gh release create "$TAG" "${assets[@]}" \
+                --repo "$GITHUB_REPOSITORY" \
+                --verify-tag \
+                --title "Elysium Player $TAG" \
+                --notes-file "$RUNNER_TEMP/notes.md" \
+                "${prerelease_flag[@]}" 2>&1); then
+              echo "::error::gh release create failed: $(report "$out")"
+              exit 1
+            fi
+          fi
+          echo "::notice::published $TAG with ${assets[*]}"

@@ -202,8 +202,6 @@ abstract final class LyricReviewStrings {
         '词级对齐达到计算预算上限，覆盖率不能作为完整证据。',
       LyricProofreadExplanationCode.referenceInputWarnings =>
         '参考输入包含 ${explanation.referenceWarningCount!} 条冲突或警告，相关行会要求复核。',
-      LyricProofreadExplanationCode.forcedAlignmentIgnoredByReference =>
-        '本次选择了参考歌词优先，ForcedAligner 未运行；参考优先暂不支持强制对齐。',
       LyricProofreadExplanationCode.secondaryTranscriptIgnoredByReference =>
         '本次选择了参考歌词优先，第二份 ASR 转写稿未参与本次复核。',
       LyricProofreadExplanationCode.referenceIgnoredByAsr =>

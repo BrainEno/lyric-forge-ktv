@@ -140,10 +140,6 @@ void main() {
                 LyricProofreadExplanationCode.referenceInputWarnings,
                 referenceWarningCount: 2,
               ),
-          LyricProofreadExplanationCode.forcedAlignmentIgnoredByReference:
-              LyricProofreadExplanation(
-                LyricProofreadExplanationCode.forcedAlignmentIgnoredByReference,
-              ),
           LyricProofreadExplanationCode
               .secondaryTranscriptIgnoredByReference: LyricProofreadExplanation(
             LyricProofreadExplanationCode.secondaryTranscriptIgnoredByReference,
@@ -182,8 +178,6 @@ void main() {
               ),
         };
     const labels = <LyricProofreadExplanationCode, String>{
-      LyricProofreadExplanationCode.forcedAlignmentIgnoredByReference:
-          '本次选择了参考歌词优先，ForcedAligner 未运行；参考优先暂不支持强制对齐。',
       LyricProofreadExplanationCode.secondaryTranscriptIgnoredByReference:
           '本次选择了参考歌词优先，第二份 ASR 转写稿未参与本次复核。',
       LyricProofreadExplanationCode.referenceIgnoredByAsr:

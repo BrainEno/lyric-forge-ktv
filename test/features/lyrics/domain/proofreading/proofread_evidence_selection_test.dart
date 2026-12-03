@@ -104,15 +104,6 @@ void main() {
               isNot(
                 contains(
                   LyricProofreadExplanationCode
-                      .forcedAlignmentIgnoredByReference,
-                ),
-              ),
-            );
-            expect(
-              codes(run),
-              isNot(
-                contains(
-                  LyricProofreadExplanationCode
                       .secondaryTranscriptIgnoredByReference,
                 ),
               ),
@@ -144,12 +135,6 @@ void main() {
             );
             expect(calls, alignment ? 1 : 0);
             expect(run.assembly.referenceAlignmentPlan != null, alignment);
-            expect(
-              codes(run).contains(
-                LyricProofreadExplanationCode.forcedAlignmentIgnoredByReference,
-              ),
-              isFalse,
-            );
             if (alignment) {
               expect(alignedText, 'hello world');
               expect(alignedPath, '/voice.wav');
@@ -228,15 +213,6 @@ void main() {
               ),
             );
             expect(calls, alignment ? 1 : 0);
-            expect(
-              codes(run),
-              isNot(
-                contains(
-                  LyricProofreadExplanationCode
-                      .forcedAlignmentIgnoredByReference,
-                ),
-              ),
-            );
             expect(
               codes(run),
               isNot(

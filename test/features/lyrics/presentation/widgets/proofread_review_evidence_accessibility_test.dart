@@ -33,7 +33,7 @@ void main() {
                         summary:
                             '策略：参考歌词优先 · 参考覆盖率 100% · 绿色 1 · 琥珀色 0 · 受保护 0 · 灰色 0',
                         explanation:
-                            '自动策略计算参考文本覆盖率 100%。参考优先会以参考行组织提案；低置信、歧义、插值时间和结构差异保持琥珀色。本次选择了参考歌词优先，ForcedAligner 未运行；参考优先暂不支持强制对齐。本次选择了参考歌词优先，第二份 ASR 转写稿未参与本次复核。',
+                            '自动策略计算参考文本覆盖率 100%。参考优先会以参考行组织提案；低置信、歧义、插值时间和结构差异保持琥珀色。本次选择了参考歌词优先，第二份 ASR 转写稿未参与本次复核。',
                         items: [
                           LyricProofreadReviewItem(
                             proposalIndex: 0,
@@ -65,7 +65,7 @@ void main() {
           await tester.tap(find.text('open review'));
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
-          final explanation = find.textContaining('ForcedAligner 未运行');
+          final explanation = find.textContaining('第二份 ASR 转写稿未参与本次复核');
           await tester.scrollUntilVisible(
             explanation,
             100,
