@@ -11,7 +11,9 @@
 //
 // The harness keeps one immutable file per completed task under
 // docs/log/entries/. This tool only reads those files and the navigation
-// documents; it never rewrites an entry.
+// documents; it never rewrites an entry. A header time that was recorded in
+// the future is corrected in docs/log/timestamp_corrections.md, which names
+// the commit that introduced the entry as evidence.
 
 import 'dart:io';
 
@@ -51,7 +53,10 @@ final RegExp _entryHeaderPattern = RegExp(
   r'^# \[(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})\] (.+)$',
 );
 
-final RegExp _entryCommitPattern = RegExp(r'^- Commit: `(.+)`\s*$', multiLine: true);
+final RegExp _entryCommitPattern = RegExp(
+  r'^- Commit: `(.+)`\s*$',
+  multiLine: true,
+);
 final RegExp _legacyEntryCommitPattern = RegExp(
   r'^- Commit: (?!`)(.+?)\s*$',
   multiLine: true,
@@ -72,6 +77,61 @@ final RegExp _autoArchiveBlockPattern = RegExp(
   r'<!-- END AUTO-GENERATED WORK LOG REFERENCES -->\s*',
 );
 
+final RegExp _correctionRowPattern = RegExp(
+  r'^\|\s*([^|\s]+\.md)\s*\|\s*(\d{4}-\d{2}-\d{2} \d{2}:\d{2})\s*\|'
+  r'\s*([0-9a-f]{7,40})\s*\|',
+);
+
+final RegExp _correctionCandidatePattern = RegExp(r'^\|\s*[^|\s]+\.md\s*\|');
+
+final RegExp _commitLinkRowPattern = RegExp(
+  r'^\|\s*([^|\s]+\.md)\s*\|\s*([0-9a-f]{7,40})\s*\|',
+);
+
+/// Section headings that select how a correction table row is read.
+const String kTimestampSection = 'Timestamps';
+const String kCommitLinksSection = 'Commit links';
+
+final RegExp _stampPattern = RegExp(
+  r'^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$',
+);
+
+/// Corrections for entries whose recorded data cannot change: the header and
+/// file name are immutable, so the effective time and the Commit link are
+/// supplied here, each backed by a git commit.
+const String kCorrectionsPath = 'docs/log/timestamp_corrections.md';
+
+/// Parsed contents of [kCorrectionsPath].
+class CorrectionTable {
+  CorrectionTable({
+    required this.timestamps,
+    required this.commitLinks,
+    required this.malformed,
+  });
+
+  /// Effective time per entry file name.
+  final Map<String, TimestampCorrection> timestamps;
+
+  /// Main-branch commit hash per entry file name.
+  final Map<String, String> commitLinks;
+
+  /// Rows that could not be read; reported as errors, never ignored.
+  final List<String> malformed;
+}
+
+/// One row of `docs/log/timestamp_corrections.md`.
+class TimestampCorrection {
+  TimestampCorrection({
+    required this.fileName,
+    required this.timestamp,
+    required this.commit,
+  });
+
+  final String fileName;
+  final String timestamp;
+  final String commit;
+}
+
 /// A single task entry parsed from `docs/log/entries/`.
 class LogEntry {
   LogEntry({
@@ -82,10 +142,13 @@ class LogEntry {
     this.commit,
     this.commitIsExplicit = false,
     this.missingFields = const <String>[],
+    this.correction,
   });
 
   final String fileName;
   final String path;
+
+  /// The time written in the entry header (immutable).
   final String? timestamp;
   final String? title;
   final String? commit;
@@ -96,7 +159,13 @@ class LogEntry {
   final bool commitIsExplicit;
   final List<String> missingFields;
 
+  /// A correction from `timestamp_corrections.md`, if one exists.
+  final TimestampCorrection? correction;
+
   bool get hasValidHeader => timestamp != null && title != null;
+
+  /// The time used for ordering, the summary, and the duplicate check.
+  String? get effectiveTimestamp => correction?.timestamp ?? timestamp;
 
   /// `2026-10-19-2130` style prefix used by the entry file name.
   String? get fileStamp {
@@ -132,33 +201,100 @@ class WorkLogHarness {
 
   static final String _sep = Platform.pathSeparator;
 
-  Directory get docsDir => Directory('${root.path}$_sep'
-      'docs');
+  Directory get docsDir => Directory(
+    '${root.path}$_sep'
+    'docs',
+  );
 
-  Directory get entriesDir => Directory('${root.path}$_sep'
-      'docs$_sep'
-      'log$_sep'
-      'entries');
+  Directory get entriesDir => Directory(
+    '${root.path}$_sep'
+    'docs$_sep'
+    'log$_sep'
+    'entries',
+  );
 
-  File get summaryFile => File('${root.path}$_sep'
-      'docs$_sep'
-      'work_log.md');
+  File get summaryFile => File(
+    '${root.path}$_sep'
+    'docs$_sep'
+    'work_log.md',
+  );
 
-  File get archiveFile => File('${root.path}$_sep'
-      'docs$_sep'
-      'work_log_archive.md');
+  File get archiveFile => File(
+    '${root.path}$_sep'
+    'docs$_sep'
+    'work_log_archive.md',
+  );
 
-  File get indexFile => File('${root.path}$_sep'
-      'docs$_sep'
-      'work_log_index.md');
+  File get indexFile => File(
+    '${root.path}$_sep'
+    'docs$_sep'
+    'work_log_index.md',
+  );
 
-  File get decisionsFile => File('${root.path}$_sep'
-      'docs$_sep'
-      'decisions.md');
+  File get decisionsFile => File(
+    '${root.path}$_sep'
+    'docs$_sep'
+    'decisions.md',
+  );
 
-  File get handoffFile => File('${root.path}$_sep'
-      'docs$_sep'
-      'handoff.md');
+  File get handoffFile => File(
+    '${root.path}$_sep'
+    'docs$_sep'
+    'handoff.md',
+  );
+
+  File get correctionsFile =>
+      File('${root.path}$_sep${kCorrectionsPath.replaceAll('/', _sep)}');
+
+  /// Reads the correction table. Malformed rows are returned, not ignored.
+  CorrectionTable readCorrections() {
+    final timestamps = <String, TimestampCorrection>{};
+    final commitLinks = <String, String>{};
+    final malformed = <String>[];
+    if (!correctionsFile.existsSync()) {
+      return CorrectionTable(
+        timestamps: timestamps,
+        commitLinks: commitLinks,
+        malformed: malformed,
+      );
+    }
+    var section = '';
+    for (final line in readText(correctionsFile).split('\n')) {
+      if (line.startsWith('## ')) {
+        section = line.substring(3).trim();
+        continue;
+      }
+      if (!_correctionCandidatePattern.hasMatch(line)) {
+        continue;
+      }
+      if (section == kTimestampSection) {
+        final match = _correctionRowPattern.firstMatch(line);
+        if (match == null) {
+          malformed.add(line.trim());
+          continue;
+        }
+        timestamps[match.group(1)!] = TimestampCorrection(
+          fileName: match.group(1)!,
+          timestamp: match.group(2)!,
+          commit: match.group(3)!,
+        );
+      } else if (section == kCommitLinksSection) {
+        final match = _commitLinkRowPattern.firstMatch(line);
+        if (match == null) {
+          malformed.add(line.trim());
+          continue;
+        }
+        commitLinks[match.group(1)!] = match.group(2)!;
+      } else {
+        malformed.add(line.trim());
+      }
+    }
+    return CorrectionTable(
+      timestamps: timestamps,
+      commitLinks: commitLinks,
+      malformed: malformed,
+    );
+  }
 
   /// Reads every entry file, ordered by file name.
   List<LogEntry> readEntries() {
@@ -166,14 +302,28 @@ class WorkLogHarness {
     if (!entriesDir.existsSync()) {
       return entries;
     }
-    final files = entriesDir
-        .listSync()
-        .whereType<File>()
-        .where((file) => file.path.toLowerCase().endsWith('.md'))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+    final files =
+        entriesDir
+            .listSync()
+            .whereType<File>()
+            .where((file) => file.path.toLowerCase().endsWith('.md'))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+    final corrections = readCorrections().timestamps;
     for (final file in files) {
-      entries.add(_parseEntry(file));
+      final parsed = _parseEntry(file);
+      entries.add(
+        LogEntry(
+          fileName: parsed.fileName,
+          path: parsed.path,
+          timestamp: parsed.timestamp,
+          title: parsed.title,
+          commit: parsed.commit,
+          commitIsExplicit: parsed.commitIsExplicit,
+          missingFields: parsed.missingFields,
+          correction: corrections[parsed.fileName],
+        ),
+      );
     }
     return entries;
   }
@@ -204,24 +354,34 @@ class WorkLogHarness {
   /// Entries sorted newest first.
   List<LogEntry> sortedEntries(List<LogEntry> entries) {
     final valid = entries.where((entry) => entry.hasValidHeader).toList()
-      ..sort((a, b) => b.timestamp!.compareTo(a.timestamp!));
+      // The file name is a deterministic tie-breaker: entries introduced in
+      // the same commit can share an effective time.
+      ..sort((a, b) {
+        final byTime = b.effectiveTimestamp!.compareTo(a.effectiveTimestamp!);
+        return byTime != 0 ? byTime : b.fileName.compareTo(a.fileName);
+      });
     return valid;
   }
 
   /// The text of the generated active summary.
-  String buildSummary(List<LogEntry> entries, {int activeCount = kDefaultActiveCount}) {
+  String buildSummary(
+    List<LogEntry> entries, {
+    int activeCount = kDefaultActiveCount,
+  }) {
     final ordered = sortedEntries(entries);
     final active = ordered.take(activeCount).toList();
     final archived = ordered.skip(activeCount).toList();
     final buffer = StringBuffer()
       ..writeln('# Work Log (Active)')
       ..writeln()
-      ..writeln('<!-- Generated by `dart run tool/work_log.dart write`. Do not edit by hand. -->')
+      ..writeln(
+        '<!-- Generated by `dart run tool/work_log.dart write`. Do not edit by hand. -->',
+      )
       ..writeln();
     for (final entry in active) {
       final commit = entry.commit == null ? '' : ' `${entry.commit}`';
       buffer.writeln(
-        '- [${entry.timestamp}] ${entry.title}$commit '
+        '- [${entry.effectiveTimestamp}] ${entry.title}$commit '
         '([entry](log/entries/${entry.fileName}))',
       );
     }
@@ -258,7 +418,7 @@ class WorkLogHarness {
   void _syncIndexSnapshot(List<LogEntry> ordered) {
     if (!indexFile.existsSync() || ordered.isEmpty) return;
     final text = readText(indexFile);
-    final newestDate = ordered.first.timestamp!.split(' ').first;
+    final newestDate = ordered.first.effectiveTimestamp!.split(' ').first;
     final updated = text.replaceFirstMapped(
       _indexSnapshotPattern,
       (_) => 'Navigation snapshot through $newestDate',
@@ -275,8 +435,9 @@ class WorkLogHarness {
         : '# Work Log Archive\n\n'
               '> Navigation only. Full entries live under '
               '`docs/log/entries/`.\n';
-    final stableContent =
-        original.replaceAll(_autoArchiveBlockPattern, '').trimRight();
+    final stableContent = original
+        .replaceAll(_autoArchiveBlockPattern, '')
+        .trimRight();
     final missing = ordered
         .skip(activeCount)
         .where((entry) => !stableContent.contains(entry.fileName))
@@ -292,7 +453,7 @@ class WorkLogHarness {
         ..writeln('## Additional archived entries (auto-generated)');
       for (final entry in missing) {
         buffer.writeln(
-          '- [${entry.timestamp}] ${entry.title} '
+          '- [${entry.effectiveTimestamp}] ${entry.title} '
           '([entry](log/entries/${entry.fileName}))',
         );
       }
@@ -306,21 +467,91 @@ class WorkLogHarness {
   List<LogProblem> lint({
     int activeCount = kDefaultActiveCount,
     bool lookupCommits = true,
+    DateTime? now,
   }) {
     final problems = <LogProblem>[];
     if (!entriesDir.existsSync()) {
-      problems.add(LogProblem('entry-name', 'Entry directory not found: ${entriesDir.path}'));
+      problems.add(
+        LogProblem(
+          'entry-name',
+          'Entry directory not found: ${entriesDir.path}',
+        ),
+      );
       return problems;
     }
 
     final entries = readEntries();
     final ordered = sortedEntries(entries);
     final active = ordered.take(activeCount).toList();
-    final seen = <String, String>{};
+    final seen = <String, LogEntry>{};
+    final nowTaipei = _taipeiClock(now ?? DateTime.now());
+
+    final corrections = readCorrections();
+    for (final row in corrections.malformed) {
+      problems.add(
+        LogProblem(
+          'correction-invalid',
+          'Malformed row in ${_relative(correctionsFile.path)}: $row',
+        ),
+      );
+    }
+    final entryNames = entries.map((entry) => entry.fileName).toSet();
+    final targets = <String, String>{
+      for (final correction in corrections.timestamps.values)
+        correction.fileName: correction.commit,
+    };
+    for (final fileName in corrections.timestamps.keys) {
+      if (!entryNames.contains(fileName)) {
+        problems.add(
+          LogProblem(
+            'correction-orphan',
+            'Correction targets a missing entry: $fileName',
+          ),
+        );
+      }
+    }
+    for (final link in corrections.commitLinks.entries) {
+      if (!entryNames.contains(link.key)) {
+        problems.add(
+          LogProblem(
+            'correction-orphan',
+            'Commit link targets a missing entry: ${link.key}',
+          ),
+        );
+      }
+    }
+    if (lookupCommits) {
+      for (final evidence in targets.entries) {
+        if (!_commitExists(evidence.value)) {
+          problems.add(
+            LogProblem(
+              'correction-commit',
+              'Correction evidence commit not found in git history: '
+                  '${evidence.value} (${evidence.key})',
+            ),
+          );
+        }
+      }
+      for (final link in corrections.commitLinks.entries) {
+        if (!_commitExists(link.value)) {
+          problems.add(
+            LogProblem(
+              'correction-commit',
+              'Commit link not found in git history: ${link.value} (${link.key})',
+            ),
+          );
+        }
+      }
+    }
 
     for (final entry in entries) {
       if (!_entryNamePattern.hasMatch(entry.fileName)) {
-        problems.add(LogProblem('entry-name', 'Invalid entry file name: ${entry.fileName}'));
+        problems.add(
+          LogProblem(
+            'entry-name',
+            'Invalid entry file name: ${entry.fileName}',
+          ),
+        );
       }
       if (!entry.hasValidHeader) {
         problems.add(
@@ -340,18 +571,35 @@ class WorkLogHarness {
           ),
         );
       }
-      final timestamp = entry.timestamp!;
-      final previous = seen[timestamp];
-      if (previous != null) {
+      final timestamp = entry.effectiveTimestamp!;
+      if (_parseStamp(timestamp).isAfter(nowTaipei)) {
         problems.add(
           LogProblem(
-            'entry-duplicate',
-            'Duplicate entry timestamp $timestamp: '
-            '${entry.fileName} and $previous',
+            'future-timestamp',
+            'Entry is dated after now ($timestamp > '
+                '${_formatStamp(nowTaipei)}): ${entry.fileName}. Add a correction '
+                'backed by its introducing commit to $kCorrectionsPath.',
           ),
         );
+      }
+      final previous = seen[timestamp];
+      if (previous != null) {
+        // Entries introduced by one commit may share an evidence time.
+        final sharedEvidence =
+            entry.correction != null &&
+            previous.correction != null &&
+            entry.correction!.commit == previous.correction!.commit;
+        if (!sharedEvidence) {
+          problems.add(
+            LogProblem(
+              'entry-duplicate',
+              'Duplicate entry timestamp $timestamp: '
+                  '${entry.fileName} and ${previous.fileName}',
+            ),
+          );
+        }
       } else {
-        seen[timestamp] = entry.fileName;
+        seen[timestamp] = entry;
       }
       if (entry.missingFields.isNotEmpty) {
         problems.add(
@@ -376,18 +624,24 @@ class WorkLogHarness {
 
     final archiveText = readText(archiveFile);
     for (final entry in entries) {
-      if (!summaryText.contains(entry.fileName) && !archiveText.contains(entry.fileName)) {
+      if (!summaryText.contains(entry.fileName) &&
+          !archiveText.contains(entry.fileName)) {
         problems.add(
           LogProblem(
             'entry-unreferenced',
             'Entry file is not referenced from work_log.md or '
-            'work_log_archive.md: ${entry.fileName}',
+                'work_log_archive.md: ${entry.fileName}',
           ),
         );
       }
     }
 
-    for (final doc in <File>[summaryFile, archiveFile, indexFile, decisionsFile]) {
+    for (final doc in <File>[
+      summaryFile,
+      archiveFile,
+      indexFile,
+      decisionsFile,
+    ]) {
       if (!doc.existsSync()) {
         continue;
       }
@@ -421,7 +675,7 @@ class WorkLogHarness {
         ),
       );
     } else if (active.isNotEmpty) {
-      final newest = active.first.timestamp!.split(' ').first;
+      final newest = active.first.effectiveTimestamp!.split(' ').first;
       if (snapshot != newest) {
         problems.add(
           LogProblem(
@@ -441,7 +695,10 @@ class WorkLogHarness {
       for (final field in kDecisionFields) {
         if (!block.contains('- $field')) {
           problems.add(
-            LogProblem('decisions-fields', "Decision $title is missing '- $field'"),
+            LogProblem(
+              'decisions-fields',
+              "Decision $title is missing '- $field'",
+            ),
           );
         }
       }
@@ -451,14 +708,29 @@ class WorkLogHarness {
     for (final section in kHandoffSections) {
       if (!handoffText.contains(section)) {
         problems.add(
-          LogProblem('handoff-sections', "Handoff is missing section '$section'"),
+          LogProblem(
+            'handoff-sections',
+            "Handoff is missing section '$section'",
+          ),
         );
       }
     }
 
     if (lookupCommits) {
-      final subjects = _gitSubjects();
-      if (subjects.isNotEmpty) {
+      // Active entries must name a commit that is on main. A subject that
+      // exists only on a feature branch means the entry describes unmerged
+      // or unrecorded work.
+      final mainRef = _mainRef();
+      if (mainRef == null) {
+        problems.add(
+          LogProblem(
+            'commit-main-missing',
+            'Cannot resolve origin/main or main. Fetch full history '
+                '(fetch-depth: 0) before checking entry commits.',
+          ),
+        );
+      } else {
+        final subjects = _gitSubjects(mainRef).toSet();
         final activeNames = active.map((entry) => entry.fileName).toSet();
         for (final entry in entries) {
           final commit = entry.commit;
@@ -467,13 +739,22 @@ class WorkLogHarness {
               !activeNames.contains(entry.fileName)) {
             continue;
           }
-          if (!subjects.contains(commit)) {
+          // A commit link names the main commit that delivered the work when
+          // the Commit subject does not match a main subject (for example, a
+          // task title or a pre-squash commit). The link must be on main.
+          final link = corrections.commitLinks[entry.fileName];
+          final resolved = link != null
+              ? _gitSucceeds(['merge-base', '--is-ancestor', link, mainRef])
+              : subjects.contains(commit);
+          if (!resolved) {
             problems.add(
               LogProblem(
                 'commit-subject',
-                'Entry commit subject not found in git history: $commit '
-                '(${entry.fileName})',
-                isWarning: true,
+                link != null
+                    ? 'Linked commit $link is not on $mainRef '
+                          '(${entry.fileName})'
+                    : 'Entry commit subject is not on $mainRef: $commit '
+                          '(${entry.fileName})',
               ),
             );
           }
@@ -532,7 +813,7 @@ class WorkLogHarness {
       );
     }
 
-    if (readEntries().any((entry) => entry.timestamp == timestamp)) {
+    if (readEntries().any((entry) => entry.effectiveTimestamp == timestamp)) {
       throw ArgumentError.value(
         timestamp,
         'timestamp',
@@ -562,12 +843,48 @@ class WorkLogHarness {
     return file;
   }
 
-  List<String> _gitSubjects() {
+  /// The main-branch ref to check commit subjects against, or null when the
+  /// repository has no usable history (for example, a shallow clone).
+  String? _mainRef() {
+    for (final candidate in const <String>['origin/main', 'main']) {
+      if (_gitSucceeds([
+        'rev-parse',
+        '--verify',
+        '-q',
+        '$candidate^{commit}',
+      ])) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  bool _commitExists(String commit) =>
+      _gitSucceeds(['cat-file', '-e', '$commit^{commit}']);
+
+  bool _gitSucceeds(List<String> arguments) {
     try {
-      final result = Process.runSync(
-        'git',
-        <String>['-C', root.path, 'log', '--all', '--pretty=format:%s', '-n', '500'],
-      );
+      final result = Process.runSync('git', <String>[
+        '-C',
+        root.path,
+        ...arguments,
+      ]);
+      return result.exitCode == 0;
+    } on ProcessException {
+      return false;
+    }
+  }
+
+  /// Every commit subject reachable from [ref].
+  List<String> _gitSubjects(String ref) {
+    try {
+      final result = Process.runSync('git', <String>[
+        '-C',
+        root.path,
+        'log',
+        ref,
+        '--pretty=format:%s',
+      ]);
       if (result.exitCode != 0) {
         return const <String>[];
       }
@@ -579,6 +896,35 @@ class WorkLogHarness {
     } on ProcessException {
       return const <String>[];
     }
+  }
+
+  /// Converts an instant to the naive Asia/Taipei wall clock used by headers.
+  static DateTime _taipeiClock(DateTime instant) {
+    final taipei = instant.toUtc().add(const Duration(hours: 8));
+    return DateTime(
+      taipei.year,
+      taipei.month,
+      taipei.day,
+      taipei.hour,
+      taipei.minute,
+    );
+  }
+
+  static DateTime _parseStamp(String stamp) {
+    final match = _stampPattern.firstMatch(stamp)!;
+    return DateTime(
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+      int.parse(match.group(4)!),
+      int.parse(match.group(5)!),
+    );
+  }
+
+  static String _formatStamp(DateTime value) {
+    String two(int number) => number.toString().padLeft(2, '0');
+    return '${value.year}-${two(value.month)}-${two(value.day)} '
+        '${two(value.hour)}:${two(value.minute)}';
   }
 
   String _relative(String path) {
@@ -633,11 +979,15 @@ int _run(List<String> args) {
         }
         options[args[index]] = args[index + 1];
       }
-      final missingOptions = const ['--timestamp', '--slug', '--title']
-          .where((option) => !options.containsKey(option))
-          .toList();
+      final missingOptions = const [
+        '--timestamp',
+        '--slug',
+        '--title',
+      ].where((option) => !options.containsKey(option)).toList();
       if (missingOptions.isNotEmpty) {
-        stderr.writeln('Missing required options: ${missingOptions.join(', ')}');
+        stderr.writeln(
+          'Missing required options: ${missingOptions.join(', ')}',
+        );
         return 2;
       }
       try {
