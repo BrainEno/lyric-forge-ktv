@@ -98,7 +98,6 @@ class RunProofreadUseCase {
       assembly = assembler.referenceFirst(
         draft: draft,
         requestedStrategy: strategy,
-        requestedForcedAlignment: useForcedAlignment,
         referenceAlignmentPlan: referenceAlignmentPlan,
         hasSecondaryTranscript: secondary != null,
         result: result,

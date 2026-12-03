@@ -44,7 +44,6 @@ class ProofreadReviewAssembler {
     required LyricDocument draft,
     required ReferenceFirstPipelineResult result,
     required LyricSourceStrategy requestedStrategy,
-    bool requestedForcedAlignment = false,
     bool hasSecondaryTranscript = false,
     ReferenceForcedAlignmentPlan? referenceAlignmentPlan,
   }) {
@@ -106,10 +105,6 @@ class ProofreadReviewAssembler {
         const LyricProofreadExplanation(
           LyricProofreadExplanationCode.referenceFirstGuidance,
         ),
-        if (requestedForcedAlignment && referenceAlignmentPlan == null)
-          const LyricProofreadExplanation(
-            LyricProofreadExplanationCode.forcedAlignmentIgnoredByReference,
-          ),
         if (hasSecondaryTranscript)
           const LyricProofreadExplanation(
             LyricProofreadExplanationCode.secondaryTranscriptIgnoredByReference,
