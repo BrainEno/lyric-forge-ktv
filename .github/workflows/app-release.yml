@@ -159,6 +159,11 @@ jobs:
       TAG: ${{ needs.resolve.outputs.tag }}
       SHA: ${{ needs.resolve.outputs.sha }}
     steps:
+      # gh needs a git checkout to resolve the release target; the tag is
+      # pinned to the same commit the builds used.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
       - uses: actions/download-artifact@v4
         with:
           pattern: '*-app'
@@ -198,13 +203,14 @@ jobs:
             local out="$1"
             printf '%s' "$out" | tr '\r\n' '  ' | head -c 900
           }
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            if ! out=$(gh release upload "$TAG" "${assets[@]}" --clobber 2>&1); then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if ! out=$(gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY" --clobber 2>&1); then
               echo "::error::gh release upload failed: $(report "$out")"
               exit 1
             fi
           else
             if ! out=$(gh release create "$TAG" "${assets[@]}" \
+                --repo "$GITHUB_REPOSITORY" \
                 --verify-tag \
                 --title "Elysium Player $TAG" \
                 --notes-file "$RUNNER_TEMP/notes.md" \
