@@ -1358,3 +1358,12 @@
 - 影响：导入后的 `globalOffset` 符号与旧版本相反。已保存、由旧版本导入的工程不会自动修正，需要按需重新导入。
 - 状态：生效（取代导入方向的隐含约定；D-001 保持不变）
 - 来源：Issue [#525](https://github.com/BrainEno/lyric-forge-ktv/issues/525)
+
+## D-079 工作日志的未来时间与 Commit 字段由修正记录更正，而不改写条目
+
+- 日期：2026-12-03
+- 背景：`docs/log/entries/` 中有 39 个条目的标题时间晚于其引入提交（均为 2026-11-20 至 11-24 引入），标题时间是提前写定的，并非完成时间。条目不可改写，但检查器没有任何规则拦截未来时间，活动窗口的 Commit 字段也只做警告。
+- 决定：标题时间、文件名与 Commit 字段保持不变。更正登记在 `docs/log/timestamp_corrections.md`：`## Timestamps` 给出有效时间（取引入提交的 committer 时间，换算为 Asia/Taipei，是可核实的上界）；`## Commit links` 给出实际交付工作的 main 提交（必须是 `origin/main` 的祖先）。`dart tool/work_log.dart check` 对有效时间晚于当前时间（Asia/Taipei）报 `future-timestamp`；活动窗口的 Commit 字段必须能在 main 上解析，否则报错（不再是警告）。
+- 影响：条目需在其工作合入 main 之后才能通过活动窗口检查，因此新条目应在对应工作合并后再写入（条目的 Commit 字段指向 main 上的提交）。历史条目中仍有 213 个显式 Commit 字段在 main 上找不到，这些不在活动窗口内，尚未逐一登记，作为积压项保留。
+- 状态：生效
+- 来源：Issue [#526](https://github.com/BrainEno/lyric-forge-ktv/issues/526)

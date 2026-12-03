@@ -33,7 +33,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-flutter
-      - run: flutter pub get --enforce-lockfile && git diff --exit-code -- pubspec.lock analysis_options.yaml
+        with:
+          resolve-packages: "true"
       # Issue #221: the AtomicJsonFile stage fault-injection tests must run on
       # a real APFS filesystem. POSIX rename-overwrite semantics are already
       # covered on Ubuntu by the universal gate and on Windows by the
