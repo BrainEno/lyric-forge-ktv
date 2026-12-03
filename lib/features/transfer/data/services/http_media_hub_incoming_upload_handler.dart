@@ -545,8 +545,18 @@ class HttpMediaHubIncomingUploadHandler {
     while (name.startsWith('.')) {
       name = name.substring(1);
     }
+    // Windows reserves these device names even when an extension follows
+    // (for example CON.mp3), so they are stored with a leading underscore.
+    if (_windowsReservedName.hasMatch(name.split('.').first)) {
+      name = '_$name';
+    }
     return name.isEmpty ? 'audio' : name;
   }
+
+  static final RegExp _windowsReservedName = RegExp(
+    r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$',
+    caseSensitive: false,
+  );
 }
 
 class _IncomingUploadChunkSignal {

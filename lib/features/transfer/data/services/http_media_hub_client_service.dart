@@ -17,7 +17,9 @@ class HttpMediaHubClientService implements MediaHubClientService {
   final MediaHubDiscoveryService? discoveryService;
   final MediaHubConnectionResolvedCallback? onConnectionResolved;
   MediaHubConnection? _connection;
-  String? _pinnedTlsFingerprint;
+  // TLS fingerprints are pinned per host:port so that connecting to one
+  // desktop never replaces the pin of another desktop on the same client.
+  final Map<String, String> _pinnedTlsFingerprints = <String, String>{};
 
   HttpMediaHubClientService({
     HttpClient? httpClient,
@@ -27,11 +29,13 @@ class HttpMediaHubClientService implements MediaHubClientService {
            httpClient ??
            HttpClient(context: SecurityContext(withTrustedRoots: false)) {
     _httpClient.badCertificateCallback = (certificate, host, port) {
-      final expected = _pinnedTlsFingerprint;
+      final expected = _pinnedTlsFingerprints[_pinKey(host, port)];
       return expected != null &&
-          mediaHubTlsFingerprint(certificate.der) == expected.toLowerCase();
+          mediaHubTlsFingerprint(certificate.der) == expected;
     };
   }
+
+  static String _pinKey(String host, int port) => '${host.toLowerCase()}:$port';
 
   @override
   MediaHubConnection? get currentConnection => _connection;
@@ -94,7 +98,8 @@ class HttpMediaHubClientService implements MediaHubClientService {
         !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(fingerprint)) {
       throw const MediaHubClientException('当前连接没有有效的 TLS 证书指纹，请重新配对。');
     }
-    _pinnedTlsFingerprint = fingerprint.toLowerCase();
+    _pinnedTlsFingerprints[_pinKey(connection.host, connection.port)] =
+        fingerprint.toLowerCase();
 
     final response = await _authorizedGet(
       connection,

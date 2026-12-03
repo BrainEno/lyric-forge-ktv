@@ -15,6 +15,12 @@ import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.da
 import 'package:lyric_forge_ktv/features/project/domain/models/project_manifest.dart';
 import 'package:lyric_forge_ktv/features/project/domain/repositories/project_repository.dart';
 
+/// Makes the next store write fail. The temporary sidecar becomes a directory,
+/// so it cannot be written, while the committed store file stays valid.
+Future<Directory> _blockStoreWrites(Directory root) => Directory(
+  '${root.path}${Platform.pathSeparator}projects.json.tmp',
+).create();
+
 void main() {
   test('a deleted project is restored as it was (D-064)', () async {
     final root = await Directory.systemTemp.createTemp(
@@ -321,6 +327,86 @@ void main() {
     expect(restored.currentStage, ProcessingStage.audioImported);
     expect(restored.audioAsset?.originalPath, '/music/song.flac');
     expect(restored.revision, project.revision);
+  });
+
+  test('failed overlapping saves restore the durable record', () async {
+    final root = await Directory.systemTemp.createTemp('lyricforge-rollback-');
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    final repository = FileProjectRepository(rootDirectory: root);
+    final created = await repository.createProject(name: 'Song');
+    final durable = await repository.updateProject(
+      created.copyWith(lyricDocument: _lyricDocument(text: '已落盘')),
+    );
+
+    final blocked = await _blockStoreWrites(root);
+    // Both calls start before either write completes, so the second save
+    // checks against the first save's in-memory revision.
+    final first = repository.updateProjectIfUnchanged(
+      durable.copyWith(lyricDocument: _lyricDocument(text: '保存 A')),
+      expectedRevision: durable.revision,
+    );
+    final second = repository.updateProjectIfUnchanged(
+      durable.copyWith(lyricDocument: _lyricDocument(text: '保存 B')),
+      expectedRevision: durable.revision + 1,
+    );
+    await expectLater(first, throwsA(anything));
+    await expectLater(second, throwsA(anything));
+    await blocked.delete();
+
+    final inMemory = await repository.getProjectById(durable.id);
+    expect(inMemory?.revision, durable.revision);
+    expect(inMemory?.lyricDocument?.lines.single.text, '已落盘');
+
+    final reopened = FileProjectRepository(rootDirectory: root);
+    final restored = await reopened.getProjectById(durable.id);
+    expect(restored?.revision, durable.revision);
+    expect(restored?.lyricDocument?.lines.single.text, '已落盘');
+  });
+
+  test('a failed delete keeps the project in memory and on disk', () async {
+    final root = await Directory.systemTemp.createTemp('lyricforge-delete-');
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    final repository = FileProjectRepository(rootDirectory: root);
+    final created = await repository.createProject(name: 'Song');
+    final saved = await repository.updateProject(
+      created.copyWith(lyricDocument: _lyricDocument(text: '已落盘')),
+    );
+
+    final blocked = await _blockStoreWrites(root);
+    await expectLater(repository.deleteProject(saved.id), throwsA(anything));
+    await blocked.delete();
+
+    final inMemory = await repository.getProjectById(saved.id);
+    expect(inMemory?.lyricDocument?.lines.single.text, '已落盘');
+    final reopened = FileProjectRepository(rootDirectory: root);
+    final restored = await reopened.getProjectById(saved.id);
+    expect(restored?.lyricDocument?.lines.single.text, '已落盘');
+  });
+
+  test('a failed create leaves no project behind', () async {
+    final root = await Directory.systemTemp.createTemp('lyricforge-create-');
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    final repository = FileProjectRepository(rootDirectory: root);
+    await repository.createProject(name: 'Existing');
+
+    final blocked = await _blockStoreWrites(root);
+    await expectLater(
+      repository.createProject(name: 'Ghost'),
+      throwsA(anything),
+    );
+    await blocked.delete();
+
+    final inMemory = await repository.getAllProjects();
+    expect(inMemory.map((project) => project.name).toList(), ['Existing']);
+    final reopened = FileProjectRepository(rootDirectory: root);
+    final restored = await reopened.getAllProjects();
+    expect(restored.map((project) => project.name).toList(), ['Existing']);
   });
 
   test('an unencodable save leaves memory and disk unchanged', () async {

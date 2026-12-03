@@ -38,6 +38,10 @@ class FileProjectRepository
   final void Function(Object error, StackTrace stackTrace)? _onAutoLinkError;
 
   final Map<String, ProjectManifest> _projects = <String, ProjectManifest>{};
+
+  /// Records the store is known to hold on disk. Advanced only after a write
+  /// succeeds; a failed write returns memory to these records.
+  final Map<String, ProjectManifest> _committed = <String, ProjectManifest>{};
   Future<void>? _loadFuture;
   final SerialWriteQueue _writes = SerialWriteQueue();
 
@@ -128,6 +132,7 @@ class FileProjectRepository
         loaded[project.id] = project;
       }
       _projects.addAll(loaded);
+      _committed.addAll(loaded);
     } catch (error) {
       throw ProjectRepositoryException(
         'Failed to restore local projects',
@@ -135,8 +140,6 @@ class FileProjectRepository
       );
     }
   }
-
-  Future<void> _persist() => _writePayload(_encode(_projects.values));
 
   /// Encodes the whole store. Throws [ProjectRepositoryException] when a value
   /// cannot be written as JSON, so callers can refuse a change before it
@@ -157,11 +160,37 @@ class FileProjectRepository
     }
   }
 
-  Future<void> _writePayload(String payload) {
+  /// Writes one record change on top of the committed store. The store is
+  /// encoded inside the queue, so an earlier write that failed cannot leak its
+  /// unsaved record into this one, and the committed copy advances only when
+  /// the write succeeds.
+  Future<void> _writeChange(String id, ProjectManifest? next) {
     return _writes.run(() async {
+      final snapshot = Map<String, ProjectManifest>.of(_committed);
+      if (next == null) {
+        snapshot.remove(id);
+      } else {
+        snapshot[id] = next;
+      }
+      final payload = _encode(snapshot.values);
       final file = await _storeFile();
       await AtomicJsonFile.write(file, payload, validate: _isValidStoreJson);
+      _committed
+        ..clear()
+        ..addAll(snapshot);
     });
+  }
+
+  /// Returns [id] to its last committed record after a failed write. A later
+  /// change that already replaced [attempted] in memory is left alone.
+  void _revertMemory(String id, ProjectManifest? attempted) {
+    if (!identical(_projects[id], attempted)) return;
+    final committed = _committed[id];
+    if (committed == null) {
+      _projects.remove(id);
+    } else {
+      _projects[id] = committed;
+    }
   }
 
   @override
@@ -198,8 +227,15 @@ class FileProjectRepository
       createdAt: now,
       updatedAt: now,
     );
+    // Encoding validates the record before memory changes.
+    _encode([project]);
     _projects[project.id] = project;
-    await _persist();
+    try {
+      await _writeChange(project.id, project);
+    } catch (_) {
+      _revertMemory(project.id, project);
+      rethrow;
+    }
     return project;
   }
 
@@ -240,19 +276,14 @@ class FileProjectRepository
     // in memory first: the save failed, yet the in-memory revision moved on,
     // so the editor's next save met a phantom conflict and every later save
     // of any project failed on the same unencodable value.
-    final payload = _encode([
-      for (final entry in _projects.entries)
-        entry.key == project.id ? updated : entry.value,
-    ]);
+    _encode([updated]);
     _projects[project.id] = updated;
     try {
-      await _writePayload(payload);
+      await _writeChange(project.id, updated);
     } catch (_) {
-      // Undo the memory write unless a later save already replaced it, so
-      // memory never claims a revision the disk does not have.
-      if (identical(_projects[project.id], updated)) {
-        _projects[project.id] = oldProject;
-      }
+      // Roll back to the last durable record, not to the record this save
+      // started from: an overlapping save may have been in flight meanwhile.
+      _revertMemory(project.id, updated);
       rethrow;
     }
 
@@ -308,14 +339,12 @@ class FileProjectRepository
     if (_projects.containsKey(project.id)) {
       throw ProjectRepositoryException('Project exists: ${project.id}');
     }
-    final payload = _encode([..._projects.values, project]);
+    _encode([project]);
     _projects[project.id] = project;
     try {
-      await _writePayload(payload);
+      await _writeChange(project.id, project);
     } catch (_) {
-      if (identical(_projects[project.id], project)) {
-        _projects.remove(project.id);
-      }
+      _revertMemory(project.id, project);
       rethrow;
     }
     return project;
@@ -325,7 +354,13 @@ class FileProjectRepository
   Future<void> deleteProject(String id) async {
     await _ensureLoaded();
     _projects.remove(id);
-    await _persist();
+    try {
+      await _writeChange(id, null);
+    } catch (_) {
+      // A failed delete must not hide a project that is still on disk.
+      _revertMemory(id, null);
+      rethrow;
+    }
   }
 
   @override

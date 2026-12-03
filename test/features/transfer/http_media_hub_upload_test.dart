@@ -224,6 +224,36 @@ void main() {
     },
   );
 
+  test('Windows device names are stored under a safe file name', () async {
+    final session = await service.startSharing(const []);
+    final client = _pinnedHttpClient(session.tlsFingerprint!);
+    addTearDown(() => client.close(force: true));
+    final request = await client.postUrl(
+      Uri(
+        scheme: 'https',
+        host: InternetAddress.loopbackIPv4.address,
+        port: session.port,
+        path: '/v1/incoming/audio',
+        queryParameters: const {'filename': 'CON.mp3'},
+      ),
+    );
+    request.headers.set(
+      HttpHeaders.authorizationHeader,
+      'Bearer ${session.token}',
+    );
+    final bytes = utf8.encode('fake mp3 bytes');
+    request.contentLength = bytes.length;
+    request.add(bytes);
+
+    final response = await request.close();
+    final body =
+        jsonDecode(await utf8.decoder.bind(response).join())
+            as Map<String, dynamic>;
+
+    expect(response.statusCode, HttpStatus.created);
+    expect(body['filename'], '_CON.mp3');
+  });
+
   test('query token cannot authorize an upload', () async {
     final session = await service.startSharing(const []);
     final client = _pinnedHttpClient(session.tlsFingerprint!);

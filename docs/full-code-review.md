@@ -128,7 +128,7 @@ flowchart LR
 
 1. **分层约束有机器检查且基线为零。** `test/architecture_layer_imports_contract_test.dart` 实现了“只减不增”的 ratchet。我用独立脚本复核了全部 `lib/features/*/{domain,data,presentation}` 的 import：domain→平台 API、domain→data/presentation、presentation→data、data→presentation、presentation→音频实现包，**均为 0 处**，与测试中的空基线一致。
 2. **持久化写入有明确的失败语义。** 工程仓库在写入前先编码 payload，再修改内存，失败时回滚并重新抛出（`file_project_repository.dart:245-257`）；写入经 `SerialWriteQueue` 串行（`:160-165`）。
-3. **安全边界与文档一致。** Media Hub 在路由前验证 Bearer 令牌并使用常量时间比较（`http_media_hub_service.dart:497-509`，路由在 `:340-355`）；已移除 CORS 通配（全仓库无 `Access-Control-Allow-Origin` 写入）；令牌不再接受 URL 查询参数（#222 已关闭，代码中仅配对 URI 解析读取 `token`，见 `media_hub_connection.dart:70`）。ASR 运行时会话使用 `Random.secure()` 生成密钥并经 stdin 传入，请求带 HMAC-SHA256 签名、时间戳与 nonce（`qwen_runtime_session.dart`）。以上与 README 的描述一致。
+3. **安全边界与文档一致。** Media Hub 在路由前验证 Bearer 令牌并使用常量时间比较（`http_media_hub_service.dart:497-509`，路由在 `:340-355`）；已移除 CORS 通配（全仓库无 `Access-Control-Allow-Origin` 写入）；**更正（审查后核对）：** 配对 URI 仍接受 `token` 查询参数（`media_hub_connection.dart:70`），因此“令牌不再接受 URL 查询参数”的说法不成立。远程播放经本机代理转发，代理在上游 URL 中移除 `token` 查询参数（`media_hub_rebinding_audio_player_service.dart:156-160`、`:302-305`）。#222 已关闭，但本次未能确认配对链接中保留 `token` 参数是否为有意设计，需维护者确认。ASR 运行时会话使用 `Random.secure()` 生成密钥并经 stdin 传入，请求带 HMAC-SHA256 签名、时间戳与 nonce（`qwen_runtime_session.dart`）。以上与 README 的描述一致。
 4. **应用职责拆分在推进。** `lyric_editor_screen.dart` 从 4,044 行降至 785 行，`player_screen.dart` 从 3,098 行降至 687 行，`dashboard_screen.dart` 从 1,581 行降至 672 行（对比 #231 的基线）。
 
 **不必要复杂度与技术债务（已确认 / 推断）：**
@@ -203,7 +203,7 @@ flowchart LR
 
 1. **文件读取与编码**：`LocalLyricFileImportService` 读取文本（`charset` 解码，支持 UTF-16/GBK/Shift-JIS 等）。
 2. **LRC 解析**：`_parseLrc`（`local_lyric_file_import_service.dart:136-230`）解析 ID 标签与时间戳；多时间戳行展开为多条记录；空文本时间戳作为结束标记。
-3. **偏移处理**：`[offset:N]` → `globalOffset = +N`（`:142-143`、`:227`）。
+3. **偏移处理**：`[offset:N]` → `globalOffset = +N`（`:142-143`、`:227`）。（此为审查时的基线；PR #529 已改为 `-N`，见下方修复状态。）
 4. **领域模型**：`LyricDocument.globalOffset`，播放与审核使用 `lineStart + globalOffset`（`lyric_audition_window_service.dart:44`）。
 5. **导出**：`LyricExportEncoder` 把偏移烘焙进时间戳，不写 `[offset]`（`lyric_export_encoder.dart:187-189`；`docs/lyric-export-format.md:14-15`）。
 
@@ -212,6 +212,7 @@ flowchart LR
 - 已确认：代码与测试的方向一致，均为加法；外部资料（HandWiki、百度百科）描述的约定与之相反。
 - 待验证：是否有意针对某个目标播放器。仓库决策文档只记录了“方向不一致”，没有记录导入方向选择。
 - 影响范围：导入第三方 LRC、粘贴参考歌词、依赖参考歌词的校对与对齐；导出 LRC 不受影响。
+- 修复状态：PR #529 将导入改为 `globalOffset = -N`，同步更新测试与决策 D-078，并通过 CI。该修复是在维护者确认方向之前完成的，因此方向仍待确认；播放器端行为未验证。
 
 ### 5.2 智能校对与复核（歌词准确性 + 校对界面）
 
@@ -245,7 +246,7 @@ flowchart LR
 
 **发现 3（P3 加固，Issue #528）：** 服务层缺少 start/stop 串行化；500 响应回显异常文本；客户端的指纹字段被单个 `HttpClient` 共享。UI 层的 `_busy` 与 `isRunning` 检查使用户路径基本不可达。
 
-**已关闭但已核实仍然有效的历史安全问题：** #227（CORS 通配与非常量时间比较）、#222（URL 查询令牌）、#234（`.part` 同名竞态）。对应修复均可在当前代码中找到。
+**已关闭的历史安全问题：** #227（CORS 通配与非常量时间比较）、#234（`.part` 同名竞态）的对应修复在审查时可在当前代码中找到。#222（URL 查询令牌）不能按“已核实仍然有效”列出：配对链接仍读取 `token` 查询参数，见第 3.1 节更正。
 
 ### 5.5 手机端作为独立播放器
 
@@ -365,9 +366,9 @@ flowchart LR
 ### 9.3 GitHub CI（来自 API）
 
 - `main` 最新提交 `52bef4d`：**Flutter Quality Gate 成功**（2026-11-29，push 事件）。
-- PR #524 的 `pull_request` 事件（head 为 `60aafe1`）对应的 Flutter Quality Gate 运行成功（2026-11-28）。
+- PR #524 的 head 为 `60aafe112`（即前文的 `60aafe1`）。该 SHA 的 `pull_request` 运行 `46134598746` 为 Flutter Quality Gate，结论成功（2026-11-28）。此前把此运行与 #524 关联的说法未经核实，现已由 head SHA 核对。
 - 最近的历史运行（`gh run list --branch main`）中，`Flutter Quality Gate`、`KTV history and recovery validation`、`ASR storage preflight validation`、`ASR managed storage location validation` 等均为 `success`。
-- 在本次抽查的最近 10 次全仓库运行中，唯一失败记录：PR #523（`Preserve existing lyric project links during auto-linking`，分支 `arena/44f6f794-…`）的一次运行失败，该 PR 随后**未合并即关闭**。其同一 SHA 的另一次运行成功，故此失败的原因未深入调查。
+- 在本次抽查的最近 10 次全仓库运行中，唯一失败记录：PR #523（`Preserve existing lyric project links during auto-linking`，分支 `arena/44f6f794-…`）的一次运行失败，该 PR 随后**未合并即关闭**。该运行（`45981798635`，SHA `8570a7fc3`）的失败步骤是 **Format check for changed Dart files**，与本次 PR #529 遇到的格式门禁失败同类，但 `main` 上未出现此问题。同一 SHA 的另一次运行是 `KTV history and recovery validation`（成功），不是质量门禁，因此不能说明该失败的原因。
 - 分支保护：无法读取（403）。`delete_branch_on_merge` 为 `false`。
 
 ### 9.4 工作日志与门禁的已知缺口
@@ -450,6 +451,11 @@ flowchart LR
 7. **初始误判 5：** 认为 168 处 `catch (_)` 可能是系统性吞错。修正：抽查持久化路径后，多数位于回滚或尽力而为清理分支，应分类处理，不能一概视为缺陷。
 8. **初始误判 6：** 认为 LRC offset 方向是仓库有意保留的“已知分歧”。修正：仓库决策文档只记录了分歧，并未记录导入方向的选择；测试断言与代码一致地采用加法方向，且与外部约定相反，因此升级为 P1 缺陷，同时保留“待维护者确认”的说明。
 9. **初始误判 7：** 认为未来日期条目可能是“计划中的工作”。修正：它们的 `Validation` 与 `Commit` 字段都描述已完成的工作；但对应的决策编号在 `main` 上的合并日期早于条目日期，因此定性为日志可信度缺陷。
+
+10. **后续核对的更正 1（Media Hub 查询令牌）：** 原报告称“令牌不再接受 URL 查询参数”，与 `media_hub_connection.dart:70` 矛盾。已在第 3.1 节更正。
+11. **后续核对的更正 2（#524 CI 关联）：** 原报告的关联未经核实；现已由 head SHA `60aafe112` 与运行 `46134598746` 核对。
+12. **后续核对的更正 3（#523 失败运行）：** 原报告把同 SHA 的另一次成功运行当作解释，实际是另一个工作流；失败步骤已确认为格式检查。
+13. **后续核对的更正 4（工作日志）：** 原报告与 #526 称 D-068 对应 #516，已由提交 `87bb65e`（标题含 D-068，2026-11-23 合并）确认。#526 中“8 个活跃条目的 Commit 主题在 main 中找不到”已确认为精确匹配 0/8；原先“19/39 匹配”来自宽松的 25 字符前缀匹配，精确匹配为 0/39。
 
 ### 12.5 最重要的三个技术判断
 
