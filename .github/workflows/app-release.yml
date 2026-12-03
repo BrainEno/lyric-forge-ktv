@@ -192,12 +192,25 @@ jobs:
           - ElysiumPlayer-${TAG}-macos.zip: macOS build, not notarized. Right-click > Open on first launch.
           - ElysiumPlayer-${TAG}-ios-unsigned.ipa: unsigned iOS build. Re-sign before installing.
           EOF
+          # Keep gh's own output and surface it as an annotation: step logs
+          # are not always readable, annotations are.
+          report() {
+            local out="$1"
+            printf '%s' "$out" | tr '\r\n' '  ' | head -c 900
+          }
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${assets[@]}" --clobber
+            if ! out=$(gh release upload "$TAG" "${assets[@]}" --clobber 2>&1); then
+              echo "::error::gh release upload failed: $(report "$out")"
+              exit 1
+            fi
           else
-            gh release create "$TAG" "${assets[@]}" \
-              --verify-tag \
-              --title "Elysium Player $TAG" \
-              --notes-file "$RUNNER_TEMP/notes.md" \
-              "${prerelease_flag[@]}"
+            if ! out=$(gh release create "$TAG" "${assets[@]}" \
+                --verify-tag \
+                --title "Elysium Player $TAG" \
+                --notes-file "$RUNNER_TEMP/notes.md" \
+                "${prerelease_flag[@]}" 2>&1); then
+              echo "::error::gh release create failed: $(report "$out")"
+              exit 1
+            fi
           fi
+          echo "::notice::published $TAG with ${assets[*]}"
