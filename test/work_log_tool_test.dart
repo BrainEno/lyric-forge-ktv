@@ -290,9 +290,13 @@ void main() {
       future.any((problem) => problem.message.contains('fixture-entry-9')),
       isFalse,
     );
+    // The corrected entry is now the oldest, so it leaves the active summary
+    // and is ordered last.
+    final ordered = harness.sortedEntries(harness.readEntries());
+    expect(ordered.last.fileName, '2026-01-01-1003-fixture-entry-9.md');
     expect(
       harness.buildSummary(harness.readEntries()),
-      contains('[2025-12-30 15:00]'),
+      isNot(contains('[2026-01-01 10:03]')),
     );
   });
 
