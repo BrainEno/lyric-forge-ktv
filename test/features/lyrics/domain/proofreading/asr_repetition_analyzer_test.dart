@@ -34,44 +34,62 @@ void main() {
     secondaryOnlyLines: const [],
   );
 
-  test('suggests the non-repeated alternative when primary duplicates a phrase', () {
-    final result = analyzer.analyze(
-      evidence(
-        primary: 'we are on the road we are on the road tonight',
-        secondary: 'we are on the road tonight',
-      ),
-    );
+  test(
+    'suggests the non-repeated alternative when primary duplicates a phrase',
+    () {
+      final result = analyzer.analyze(
+        evidence(
+          primary: 'we are on the road we are on the road tonight',
+          secondary: 'we are on the road tonight',
+        ),
+      );
 
-    expect(result.suggestions, hasLength(1));
-    final suggestion = result.suggestions.single;
-    expect(suggestion.primaryIndex, 0);
-    expect(suggestion.suspectSide, AsrRepetitionSide.primary);
-    expect(() => result.suggestions.add(suggestion), throwsUnsupportedError);
-    expect(suggestion.originalText, 'we are on the road we are on the road tonight');
-    expect(suggestion.suggestedText, 'we are on the road tonight');
-    expect(suggestion.repeatedUnitNormalized, 'weareontheroad');
-  });
+      expect(result.suggestions, hasLength(1));
+      final suggestion = result.suggestions.single;
+      expect(suggestion.primaryIndex, 0);
+      expect(suggestion.suspectSide, AsrRepetitionSide.primary);
+      expect(() => result.suggestions.add(suggestion), throwsUnsupportedError);
+      expect(
+        suggestion.originalText,
+        'we are on the road we are on the road tonight',
+      );
+      expect(suggestion.suggestedText, 'we are on the road tonight');
+      expect(suggestion.repeatedUnitNormalized, 'weareontheroad');
+    },
+  );
 
-  test('detects repeated CJK text after punctuation and spacing normalization', () {
-    final result = analyzer.analyze(
-      evidence(primary: '我想回家，我想回家了', secondary: '我想回家了'),
-    );
+  test(
+    'detects repeated CJK text after punctuation and spacing normalization',
+    () {
+      final result = analyzer.analyze(
+        evidence(primary: '我想回家，我想回家了', secondary: '我想回家了'),
+      );
 
-    expect(result.suggestions, hasLength(1));
-    expect(result.suggestions.single.suspectSide, AsrRepetitionSide.primary);
-    expect(result.suggestions.single.suggestedText, '我想回家了');
-  });
+      expect(result.suggestions, hasLength(1));
+      expect(result.suggestions.single.suspectSide, AsrRepetitionSide.primary);
+      expect(result.suggestions.single.suggestedText, '我想回家了');
+    },
+  );
 
-  test('also surfaces a repeated secondary transcript without auto-applying primary text', () {
-    final result = analyzer.analyze(
-      evidence(primary: 'we are home', secondary: 'we are home, we are home'),
-    );
+  test(
+    'also surfaces a repeated secondary transcript without auto-applying primary text',
+    () {
+      final result = analyzer.analyze(
+        evidence(primary: 'we are home', secondary: 'we are home, we are home'),
+      );
 
-    expect(result.suggestions, hasLength(1));
-    expect(result.suggestions.single.suspectSide, AsrRepetitionSide.secondary);
-    expect(result.suggestions.single.originalText, 'we are home, we are home');
-    expect(result.suggestions.single.suggestedText, 'we are home');
-  });
+      expect(result.suggestions, hasLength(1));
+      expect(
+        result.suggestions.single.suspectSide,
+        AsrRepetitionSide.secondary,
+      );
+      expect(
+        result.suggestions.single.originalText,
+        'we are home, we are home',
+      );
+      expect(result.suggestions.single.suggestedText, 'we are home');
+    },
+  );
 
   test('does not suggest cleanup when either engine has low confidence', () {
     final cases = [
@@ -92,27 +110,37 @@ void main() {
     );
   });
 
-  test('does not infer repetition from shared repeats, unrelated text, or oversized input', () {
-    final sharedRepeat = analyzer.analyze(
-      evidence(
-        primary: 'we are home we are home',
-        secondary: 'we are home we are home',
-      ),
-    );
-    final unrelated = analyzer.analyze(
-      evidence(primary: 'meet me in the morning', secondary: 'see you tonight'),
-    );
-    const bounded = AsrRepetitionAnalyzer(maxComparedRunes: 12);
-    final oversized = bounded.analyze(
-      evidence(
-        primary: 'we are home we are home and then some',
-        secondary: 'we are home and then some',
-      ),
-    );
+  test(
+    'does not infer repetition from shared repeats, unrelated text, or oversized input',
+    () {
+      final sharedRepeat = analyzer.analyze(
+        evidence(
+          primary: 'we are home we are home',
+          secondary: 'we are home we are home',
+        ),
+      );
+      final unrelated = analyzer.analyze(
+        evidence(
+          primary: 'meet me in the morning',
+          secondary: 'see you tonight',
+        ),
+      );
+      const bounded = AsrRepetitionAnalyzer(maxComparedRunes: 12);
+      final oversized = bounded.analyze(
+        evidence(
+          primary: 'we are home we are home and then some',
+          secondary: 'we are home and then some',
+        ),
+      );
 
-    expect(
-      [sharedRepeat, unrelated, oversized].every((item) => item.suggestions.isEmpty),
-      isTrue,
-    );
-  });
+      expect(
+        [
+          sharedRepeat,
+          unrelated,
+          oversized,
+        ].every((item) => item.suggestions.isEmpty),
+        isTrue,
+      );
+    },
+  );
 }

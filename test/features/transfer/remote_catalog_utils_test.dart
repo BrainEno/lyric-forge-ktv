@@ -24,33 +24,29 @@ void main() {
   }
 
   test('groups remote catalog by artist with unknown fallback', () {
-    final groups = groupRemoteCatalog(
-      [
-        track(id: '1', title: 'B', artist: 'Bowie'),
-        track(id: '2', title: 'A', artist: 'Bowie'),
-        track(id: '3', artist: null),
-      ],
-      RemoteCatalogGrouping.artists,
-    );
+    final groups = groupRemoteCatalog([
+      track(id: '1', title: 'B', artist: 'Bowie'),
+      track(id: '2', title: 'A', artist: 'Bowie'),
+      track(id: '3', artist: null),
+    ], RemoteCatalogGrouping.artists);
 
     expect(groups.keys, containsAll(<String>['Bowie', '未知艺人']));
     expect(groups['Bowie']!.map((item) => item.title), <String>['A', 'B']);
   });
 
   test('groups remote catalog by album', () {
-    final groups = groupRemoteCatalog(
-      [
-        track(id: '1', album: 'Low'),
-        track(id: '2', album: 'Heroes'),
-      ],
-      RemoteCatalogGrouping.albums,
-    );
+    final groups = groupRemoteCatalog([
+      track(id: '1', album: 'Low'),
+      track(id: '2', album: 'Heroes'),
+    ], RemoteCatalogGrouping.albums);
     expect(groups.keys.toList(), <String>['Heroes', 'Low']);
   });
 
   test('recognises app-managed download paths on iOS and Windows', () {
     expect(
-      isManagedRemoteDownloadPath('/var/mobile/Documents/LyricForge/Downloads/a.flac'),
+      isManagedRemoteDownloadPath(
+        '/var/mobile/Documents/LyricForge/Downloads/a.flac',
+      ),
       isTrue,
     );
     expect(
@@ -69,10 +65,7 @@ void main() {
       lastSeenAt: now,
     );
     expect(
-      remoteTrackMatchesDownloadedEntry(
-        track(id: 'abcdef1234567890'),
-        entry,
-      ),
+      remoteTrackMatchesDownloadedEntry(track(id: 'abcdef1234567890'), entry),
       isTrue,
     );
   });

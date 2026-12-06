@@ -16,7 +16,7 @@ void main() {
             'name': assetName,
             'browser_download_url':
                 'https://github.com/BrainEno/lyric-forge-ktv/releases/download/'
-                    'asr-runtime-v2/$assetName',
+                'asr-runtime-v2/$assetName',
             'size': 1223385752,
             'digest': 'sha256:$sha',
           },
@@ -55,16 +55,19 @@ void main() {
       );
     });
 
-    test('rejects a release that does not contain the requested platform asset', () {
-      final source = jsonEncode({'assets': <Object>[]});
+    test(
+      'rejects a release that does not contain the requested platform asset',
+      () {
+        final source = jsonEncode({'assets': <Object>[]});
 
-      expect(
-        () => RuntimeReleaseAssetMetadata.fromReleaseJson(
-          source,
-          assetName: assetName,
-        ),
-        throwsA(isA<FormatException>()),
-      );
-    });
+        expect(
+          () => RuntimeReleaseAssetMetadata.fromReleaseJson(
+            source,
+            assetName: assetName,
+          ),
+          throwsA(isA<FormatException>()),
+        );
+      },
+    );
   });
 }

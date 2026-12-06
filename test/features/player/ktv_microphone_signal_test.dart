@@ -23,22 +23,28 @@ void main() {
       expect(line.process(<double>[0.75, 1.0]), <double>[0.25, 0.5]);
     });
 
-    test('changing delay resets buffered audio instead of replaying stale input', () {
-      final line = PcmDelayLine(
-        sampleRate: 1000,
-        delay: const Duration(milliseconds: 1),
-      );
-      expect(line.process(<double>[0.5]), <double>[0]);
+    test(
+      'changing delay resets buffered audio instead of replaying stale input',
+      () {
+        final line = PcmDelayLine(
+          sampleRate: 1000,
+          delay: const Duration(milliseconds: 1),
+        );
+        expect(line.process(<double>[0.5]), <double>[0]);
 
-      line.setDelay(const Duration(milliseconds: 2));
-      expect(line.process(<double>[0.8, 0.9]), <double>[0, 0]);
-    });
+        line.setDelay(const Duration(milliseconds: 2));
+        expect(line.process(<double>[0.8, 0.9]), <double>[0, 0]);
+      },
+    );
   });
 
   test('KTV microphone controls clamp unsafe ranges', () {
     expect(clampKtvMicGain(-1), 0);
     expect(clampKtvMicGain(3), 2);
-    expect(clampKtvMonitorDelay(const Duration(milliseconds: -20)), Duration.zero);
+    expect(
+      clampKtvMonitorDelay(const Duration(milliseconds: -20)),
+      Duration.zero,
+    );
     expect(
       clampKtvMonitorDelay(const Duration(milliseconds: 500)),
       const Duration(milliseconds: 250),

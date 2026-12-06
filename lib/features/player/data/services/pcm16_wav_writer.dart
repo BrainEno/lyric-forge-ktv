@@ -7,10 +7,7 @@ class Pcm16WavWriter {
   RandomAccessFile? _file;
   int _dataBytes = 0;
 
-  Pcm16WavWriter({
-    this.sampleRate = 48000,
-    this.channels = 1,
-  });
+  Pcm16WavWriter({this.sampleRate = 48000, this.channels = 1});
 
   int get dataBytes => _dataBytes;
 
@@ -18,7 +15,8 @@ class Pcm16WavWriter {
     final bytesPerSecond = sampleRate * channels * 2;
     if (bytesPerSecond <= 0) return Duration.zero;
     return Duration(
-      microseconds: (_dataBytes * Duration.microsecondsPerSecond ~/ bytesPerSecond),
+      microseconds:
+          (_dataBytes * Duration.microsecondsPerSecond ~/ bytesPerSecond),
     );
   }
 
@@ -78,7 +76,9 @@ class Pcm16WavWriter {
     }
 
     return Duration(
-      microseconds: audioBytes * Duration.microsecondsPerSecond ~/
+      microseconds:
+          audioBytes *
+          Duration.microsecondsPerSecond ~/
           (sampleRate * channels * 2),
     );
   }

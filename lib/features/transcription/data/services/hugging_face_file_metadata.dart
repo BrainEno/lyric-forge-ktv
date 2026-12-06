@@ -92,31 +92,37 @@ class HuggingFaceFileMetadata {
       files[path] = HuggingFaceFileMetadata.fromModelScopeFile(file);
     }
     if (files.isEmpty) {
-      throw const FormatException('ModelScope manifest contains no verifiable files');
+      throw const FormatException(
+        'ModelScope manifest contains no verifiable files',
+      );
     }
     return files;
   }
 
-  factory HuggingFaceFileMetadata.fromHeaders(
-    Map<String, String> headers,
-  ) {
+  factory HuggingFaceFileMetadata.fromHeaders(Map<String, String> headers) {
     String? header(String name) => headers[name.toLowerCase()]?.trim();
 
     final rawEtag = header('x-linked-etag') ?? header('etag');
     final rawSize = header('x-linked-size') ?? header('content-length');
 
     if (rawEtag == null || rawEtag.isEmpty) {
-      throw const FormatException('Hugging Face response is missing ETag metadata');
+      throw const FormatException(
+        'Hugging Face response is missing ETag metadata',
+      );
     }
 
     final sizeBytes = int.tryParse(rawSize ?? '');
     if (sizeBytes == null || sizeBytes <= 0) {
-      throw const FormatException('Hugging Face response is missing file size metadata');
+      throw const FormatException(
+        'Hugging Face response is missing file size metadata',
+      );
     }
 
     final etag = _normalizeEtag(rawEtag);
     if (etag.isEmpty) {
-      throw const FormatException('Hugging Face response contains an invalid ETag');
+      throw const FormatException(
+        'Hugging Face response contains an invalid ETag',
+      );
     }
 
     final sha256 = RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(etag)
@@ -135,13 +141,17 @@ class HuggingFaceFileMetadata {
     final sizeBytes = json['sizeBytes'];
     final sha256 = json['sha256'];
 
-    if (etag is! String || etag.isEmpty || sizeBytes is! int || sizeBytes <= 0) {
+    if (etag is! String ||
+        etag.isEmpty ||
+        sizeBytes is! int ||
+        sizeBytes <= 0) {
       throw const FormatException('Invalid cached Hugging Face file metadata');
     }
     if (sha256 != null &&
-        (sha256 is! String ||
-            !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256))) {
-      throw const FormatException('Invalid cached Hugging Face SHA-256 metadata');
+        (sha256 is! String || !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha256))) {
+      throw const FormatException(
+        'Invalid cached Hugging Face SHA-256 metadata',
+      );
     }
 
     return HuggingFaceFileMetadata(
@@ -152,10 +162,10 @@ class HuggingFaceFileMetadata {
   }
 
   Map<String, Object?> toJson() => {
-        'etag': etag,
-        'sizeBytes': sizeBytes,
-        'sha256': sha256,
-      };
+    'etag': etag,
+    'sizeBytes': sizeBytes,
+    'sha256': sha256,
+  };
 
   static String _normalizeEtag(String value) {
     var normalized = value.trim();

@@ -35,13 +35,13 @@ class LocalPlaylist {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        if (description != null) 'description': description,
-        'sourcePaths': sourcePaths,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    if (description != null) 'description': description,
+    'sourcePaths': sourcePaths,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+  };
 
   factory LocalPlaylist.fromJson(Map<String, dynamic> json) {
     final rawPaths = json['sourcePaths'];

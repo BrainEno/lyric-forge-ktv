@@ -31,7 +31,9 @@ void main() {
     await library.addPaths([audioFile.path]);
 
     final overrides = FileLocalMediaMetadataRepository(
-      rootDirectory: Directory('${root.path}${Platform.pathSeparator}overrides'),
+      rootDirectory: Directory(
+        '${root.path}${Platform.pathSeparator}overrides',
+      ),
     );
     await overrides.save(
       LocalMediaMetadata(
@@ -67,39 +69,48 @@ void main() {
     expect(current.artworkPath, 'embedded-cover.jpg');
   });
 
-  test('embedded tags win over filename fallback without user overrides', () async {
-    final root = await Directory.systemTemp.createTemp('lyricforge-priority-');
-    addTearDown(() async {
-      if (await root.exists()) await root.delete(recursive: true);
-    });
+  test(
+    'embedded tags win over filename fallback without user overrides',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'lyricforge-priority-',
+      );
+      addTearDown(() async {
+        if (await root.exists()) await root.delete(recursive: true);
+      });
 
-    final audioFile = File('${root.path}${Platform.pathSeparator}raw-name.flac');
-    await audioFile.writeAsBytes(const [1]);
-    final library = FileLocalMediaLibraryRepository(
-      rootDirectory: Directory('${root.path}${Platform.pathSeparator}library'),
-      metadataReader: const _StaticEmbeddedReader(),
-    );
-    await library.addPaths([audioFile.path]);
+      final audioFile = File(
+        '${root.path}${Platform.pathSeparator}raw-name.flac',
+      );
+      await audioFile.writeAsBytes(const [1]);
+      final library = FileLocalMediaLibraryRepository(
+        rootDirectory: Directory(
+          '${root.path}${Platform.pathSeparator}library',
+        ),
+        metadataReader: const _StaticEmbeddedReader(),
+      );
+      await library.addPaths([audioFile.path]);
 
-    final audio = _FakeAudioPlayer();
-    final base = DefaultPlaybackSessionService(audio);
-    final session = LibraryMetadataPlaybackSessionService(
-      delegate: base,
-      libraryRepository: library,
-    );
-    addTearDown(session.dispose);
+      final audio = _FakeAudioPlayer();
+      final base = DefaultPlaybackSessionService(audio);
+      final session = LibraryMetadataPlaybackSessionService(
+        delegate: base,
+        libraryRepository: library,
+      );
+      addTearDown(session.dispose);
 
-    await session.playItem(
-      PlaybackItem(
-        id: 'local:${audioFile.path}',
-        title: 'raw-name',
-        audioAsset: AudioAsset(originalPath: audioFile.path, format: 'flac'),
-      ),
-    );
+      await session.playItem(
+        PlaybackItem(
+          id: 'local:${audioFile.path}',
+          title: 'raw-name',
+          audioAsset: AudioAsset(originalPath: audioFile.path, format: 'flac'),
+        ),
+      );
 
-    expect(session.currentState.currentItem?.title, '内嵌标题');
-    expect(session.currentState.currentItem?.artist, '嵌入アーティスト');
-  });
+      expect(session.currentState.currentItem?.title, '内嵌标题');
+      expect(session.currentState.currentItem?.artist, '嵌入アーティスト');
+    },
+  );
 }
 
 class _StaticEmbeddedReader implements EmbeddedAudioMetadataReader {
@@ -158,12 +169,16 @@ class _FakeAudioPlayer implements AudioPlayerService {
   }
 
   @override
-  Future<void> loadAudioUri({required Uri uri, AudioSourceType source = AudioSourceType.original}) async {}
+  Future<void> loadAudioUri({
+    required Uri uri,
+    AudioSourceType source = AudioSourceType.original,
+  }) async {}
   @override
   Future<void> play() async {
     _current = _current.copyWith(isPlaying: true);
     _states.add(_current);
   }
+
   @override
   Future<void> pause() async {}
   @override
@@ -173,6 +188,7 @@ class _FakeAudioPlayer implements AudioPlayerService {
     _current = _current.copyWith(position: position);
     _positions.add(position);
   }
+
   @override
   Future<void> switchSource(AudioSourceType source) async {}
   @override

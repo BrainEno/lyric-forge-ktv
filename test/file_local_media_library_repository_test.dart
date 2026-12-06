@@ -83,14 +83,20 @@ void main() {
   });
 
   test('persists roots and discovers new songs during rescan', () async {
-    final dataRoot = await Directory.systemTemp.createTemp('lyricforge-library-data-');
-    final musicRoot = await Directory.systemTemp.createTemp('lyricforge-library-music-');
+    final dataRoot = await Directory.systemTemp.createTemp(
+      'lyricforge-library-data-',
+    );
+    final musicRoot = await Directory.systemTemp.createTemp(
+      'lyricforge-library-music-',
+    );
     addTearDown(() async {
       if (await dataRoot.exists()) await dataRoot.delete(recursive: true);
       if (await musicRoot.exists()) await musicRoot.delete(recursive: true);
     });
 
-    final firstSong = File('${musicRoot.path}${Platform.pathSeparator}first.mp3');
+    final firstSong = File(
+      '${musicRoot.path}${Platform.pathSeparator}first.mp3',
+    );
     await firstSong.writeAsBytes(const [1]);
 
     final repository = FileLocalMediaLibraryRepository(rootDirectory: dataRoot);

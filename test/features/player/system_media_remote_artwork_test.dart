@@ -3,56 +3,74 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyric_forge_ktv/features/player/data/services/system_media_audio_handler.dart';
-import 'package:lyric_forge_ktv/features/player/domain/models/playback_state.dart' as app;
+import 'package:lyric_forge_ktv/features/player/domain/models/playback_state.dart'
+    as app;
 import 'package:lyric_forge_ktv/features/player/domain/services/audio_player_service.dart';
 import 'package:lyric_forge_ktv/features/player/domain/services/playback_session_service.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/audio_asset.dart';
 
 void main() {
-  test('remote stream publishes protected remote artwork before cache is ready', () async {
-    final artwork = Uri.parse('http://127.0.0.1:48517/v1/tracks/a/artwork?token=secret');
-    final item = _remoteItem(artwork: artwork);
-    final session = _FakeSession(item);
-    final audio = _FakeAudio();
-    final handler = LyricForgeSystemMediaHandler(session: session, audio: audio);
-    addTearDown(() async {
-      await handler.disposeBridge();
-      await session.dispose();
-      await audio.dispose();
-    });
+  test(
+    'remote stream publishes protected remote artwork before cache is ready',
+    () async {
+      final artwork = Uri.parse(
+        'http://127.0.0.1:48517/v1/tracks/a/artwork?token=secret',
+      );
+      final item = _remoteItem(artwork: artwork);
+      final session = _FakeSession(item);
+      final audio = _FakeAudio();
+      final handler = LyricForgeSystemMediaHandler(
+        session: session,
+        audio: audio,
+      );
+      addTearDown(() async {
+        await handler.disposeBridge();
+        await session.dispose();
+        await audio.dispose();
+      });
 
-    expect(handler.mediaItem.value?.artUri, artwork);
-    expect(handler.queue.value.single.artUri, artwork);
-  });
+      expect(handler.mediaItem.value?.artUri, artwork);
+      expect(handler.queue.value.single.artUri, artwork);
+    },
+  );
 
-  test('cached local artwork takes precedence for remote system media', () async {
-    final directory = await Directory.systemTemp.createTemp('elysium-lockscreen-art-');
-    addTearDown(() async {
-      if (await directory.exists()) await directory.delete(recursive: true);
-    });
-    final cover = File('${directory.path}${Platform.pathSeparator}cover.png');
-    await cover.writeAsBytes(const <int>[1, 2, 3, 4]);
+  test(
+    'cached local artwork takes precedence for remote system media',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'elysium-lockscreen-art-',
+      );
+      addTearDown(() async {
+        if (await directory.exists()) await directory.delete(recursive: true);
+      });
+      final cover = File('${directory.path}${Platform.pathSeparator}cover.png');
+      await cover.writeAsBytes(const <int>[1, 2, 3, 4]);
 
-    final artwork = Uri.parse('http://127.0.0.1:48517/v1/tracks/a/artwork?token=secret');
-    final item = _remoteItem(artwork: artwork, localArtwork: cover.path);
-    final session = _FakeSession(item);
-    final audio = _FakeAudio();
-    final handler = LyricForgeSystemMediaHandler(session: session, audio: audio);
-    addTearDown(() async {
-      await handler.disposeBridge();
-      await session.dispose();
-      await audio.dispose();
-    });
+      final artwork = Uri.parse(
+        'http://127.0.0.1:48517/v1/tracks/a/artwork?token=secret',
+      );
+      final item = _remoteItem(artwork: artwork, localArtwork: cover.path);
+      final session = _FakeSession(item);
+      final audio = _FakeAudio();
+      final handler = LyricForgeSystemMediaHandler(
+        session: session,
+        audio: audio,
+      );
+      addTearDown(() async {
+        await handler.disposeBridge();
+        await session.dispose();
+        await audio.dispose();
+      });
 
-    expect(handler.mediaItem.value?.artUri, Uri.file(cover.path));
-  });
+      expect(handler.mediaItem.value?.artUri, Uri.file(cover.path));
+    },
+  );
 }
 
-PlaybackItem _remoteItem({
-  required Uri artwork,
-  String? localArtwork,
-}) {
-  final stream = Uri.parse('http://127.0.0.1:48517/v1/tracks/a/audio?token=secret');
+PlaybackItem _remoteItem({required Uri artwork, String? localArtwork}) {
+  final stream = Uri.parse(
+    'http://127.0.0.1:48517/v1/tracks/a/audio?token=secret',
+  );
   return PlaybackItem(
     id: 'remote:desktop:a',
     title: 'Remote Song',
@@ -77,10 +95,10 @@ class _FakeSession implements PlaybackSessionService {
   final PlaybackSessionState _state;
 
   _FakeSession(PlaybackItem item)
-      : _state = PlaybackSessionState(
-          queue: <PlaybackItem>[item],
-          currentIndex: 0,
-        );
+    : _state = PlaybackSessionState(
+        queue: <PlaybackItem>[item],
+        currentIndex: 0,
+      );
 
   @override
   Stream<PlaybackSessionState> get stateStream => _controller.stream;

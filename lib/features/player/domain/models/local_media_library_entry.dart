@@ -72,12 +72,15 @@ class LocalMediaLibraryEntry {
       addedAt: addedAt ?? this.addedAt,
       lastSeenAt: lastSeenAt ?? this.lastSeenAt,
       isMissing: isMissing ?? this.isMissing,
-      embeddedTitle:
-          clearEmbeddedTitle ? null : embeddedTitle ?? this.embeddedTitle,
-      embeddedArtist:
-          clearEmbeddedArtist ? null : embeddedArtist ?? this.embeddedArtist,
-      embeddedAlbum:
-          clearEmbeddedAlbum ? null : embeddedAlbum ?? this.embeddedAlbum,
+      embeddedTitle: clearEmbeddedTitle
+          ? null
+          : embeddedTitle ?? this.embeddedTitle,
+      embeddedArtist: clearEmbeddedArtist
+          ? null
+          : embeddedArtist ?? this.embeddedArtist,
+      embeddedAlbum: clearEmbeddedAlbum
+          ? null
+          : embeddedAlbum ?? this.embeddedAlbum,
       embeddedArtworkPath: clearEmbeddedArtwork
           ? null
           : embeddedArtworkPath ?? this.embeddedArtworkPath,
@@ -85,8 +88,9 @@ class LocalMediaLibraryEntry {
       embeddedTrackNumber: clearEmbeddedTrackNumber
           ? null
           : embeddedTrackNumber ?? this.embeddedTrackNumber,
-      embeddedYear:
-          clearEmbeddedYear ? null : embeddedYear ?? this.embeddedYear,
+      embeddedYear: clearEmbeddedYear
+          ? null
+          : embeddedYear ?? this.embeddedYear,
       durationMs: clearDuration ? null : durationMs ?? this.durationMs,
       sourceSizeBytes: sourceSizeBytes ?? this.sourceSizeBytes,
       sourceModifiedAt: sourceModifiedAt ?? this.sourceModifiedAt,
@@ -95,23 +99,23 @@ class LocalMediaLibraryEntry {
   }
 
   Map<String, dynamic> toJson() => {
-        'sourcePath': sourcePath,
-        'format': format,
-        'addedAt': addedAt.toIso8601String(),
-        'lastSeenAt': lastSeenAt.toIso8601String(),
-        'isMissing': isMissing,
-        'embeddedTitle': embeddedTitle,
-        'embeddedArtist': embeddedArtist,
-        'embeddedAlbum': embeddedAlbum,
-        'embeddedArtworkPath': embeddedArtworkPath,
-        'embeddedGenres': embeddedGenres,
-        'embeddedTrackNumber': embeddedTrackNumber,
-        'embeddedYear': embeddedYear,
-        'durationMs': durationMs,
-        'sourceSizeBytes': sourceSizeBytes,
-        'sourceModifiedAt': sourceModifiedAt?.toIso8601String(),
-        'metadataScannedAt': metadataScannedAt?.toIso8601String(),
-      };
+    'sourcePath': sourcePath,
+    'format': format,
+    'addedAt': addedAt.toIso8601String(),
+    'lastSeenAt': lastSeenAt.toIso8601String(),
+    'isMissing': isMissing,
+    'embeddedTitle': embeddedTitle,
+    'embeddedArtist': embeddedArtist,
+    'embeddedAlbum': embeddedAlbum,
+    'embeddedArtworkPath': embeddedArtworkPath,
+    'embeddedGenres': embeddedGenres,
+    'embeddedTrackNumber': embeddedTrackNumber,
+    'embeddedYear': embeddedYear,
+    'durationMs': durationMs,
+    'sourceSizeBytes': sourceSizeBytes,
+    'sourceModifiedAt': sourceModifiedAt?.toIso8601String(),
+    'metadataScannedAt': metadataScannedAt?.toIso8601String(),
+  };
 
   factory LocalMediaLibraryEntry.fromJson(Map<String, dynamic> json) {
     return LocalMediaLibraryEntry(
@@ -125,9 +129,9 @@ class LocalMediaLibraryEntry {
       embeddedAlbum: json['embeddedAlbum'] as String?,
       embeddedArtworkPath: json['embeddedArtworkPath'] as String?,
       embeddedGenres: json['embeddedGenres'] is List
-          ? (json['embeddedGenres'] as List)
-              .whereType<String>()
-              .toList(growable: false)
+          ? (json['embeddedGenres'] as List).whereType<String>().toList(
+              growable: false,
+            )
           : const [],
       embeddedTrackNumber: json['embeddedTrackNumber'] as int?,
       embeddedYear: json['embeddedYear'] as int?,

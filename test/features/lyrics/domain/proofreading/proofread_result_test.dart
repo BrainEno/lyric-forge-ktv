@@ -44,85 +44,96 @@ void main() {
     );
   });
 
-  test('rejects invalid coverage, duplicate stable IDs, and missing verdicts', () {
-    final first = line('hello', 0, 900, id: 'duplicate');
-    final second = line('world', 1000, 1900, id: 'duplicate');
-    expect(
-      () => ProofreadResult(
-        proposedDocument: document([first]),
-        lines: [row(first, ProofreadVerdict.green)],
-        referenceCoverage: double.nan,
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => ProofreadResult(
-        proposedDocument: document([first, second]),
-        lines: [
-          row(first, ProofreadVerdict.green),
-          row(second, ProofreadVerdict.green),
-        ],
-        referenceCoverage: 0,
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => ProofreadResult(
-        proposedDocument: document([first]),
-        lines: const [],
-        referenceCoverage: 0,
-      ),
-      throwsArgumentError,
-    );
-  });
+  test(
+    'rejects invalid coverage, duplicate stable IDs, and missing verdicts',
+    () {
+      final first = line('hello', 0, 900, id: 'duplicate');
+      final second = line('world', 1000, 1900, id: 'duplicate');
+      expect(
+        () => ProofreadResult(
+          proposedDocument: document([first]),
+          lines: [row(first, ProofreadVerdict.green)],
+          referenceCoverage: double.nan,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => ProofreadResult(
+          proposedDocument: document([first, second]),
+          lines: [
+            row(first, ProofreadVerdict.green),
+            row(second, ProofreadVerdict.green),
+          ],
+          referenceCoverage: 0,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => ProofreadResult(
+          proposedDocument: document([first]),
+          lines: const [],
+          referenceCoverage: 0,
+        ),
+        throwsArgumentError,
+      );
+    },
+  );
 
-  test('rejects verdict rows that do not match proposed output order/content', () {
-    final first = line('hello', 0, 900, id: 'line-1');
-    final second = line('world', 1000, 1900, id: 'line-2');
-    final altered = line('different text', 1000, 1900, id: 'line-2');
+  test(
+    'rejects verdict rows that do not match proposed output order/content',
+    () {
+      final first = line('hello', 0, 900, id: 'line-1');
+      final second = line('world', 1000, 1900, id: 'line-2');
+      final altered = line('different text', 1000, 1900, id: 'line-2');
 
-    expect(
-      () => ProofreadResult(
-        proposedDocument: document([first, second]),
-        lines: [
-          row(first, ProofreadVerdict.green),
-          row(altered, ProofreadVerdict.amber),
-        ],
+      expect(
+        () => ProofreadResult(
+          proposedDocument: document([first, second]),
+          lines: [
+            row(first, ProofreadVerdict.green),
+            row(altered, ProofreadVerdict.amber),
+          ],
+          referenceCoverage: 1,
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => ProofreadResult(
+          proposedDocument: document([first, second]),
+          lines: [
+            row(second, ProofreadVerdict.green),
+            row(first, ProofreadVerdict.amber),
+          ],
+          referenceCoverage: 1,
+        ),
+        throwsArgumentError,
+      );
+    },
+  );
+
+  test(
+    'copies input collections so later caller mutation cannot alter result',
+    () {
+      final lyric = line('hello', 0, 900, id: 'line-1');
+      final inputRows = <ProofreadLineResult>[
+        row(lyric, ProofreadVerdict.green),
+      ];
+      final inputNotes = <String>['initial note'];
+      final result = ProofreadResult(
+        proposedDocument: document([lyric]),
+        lines: inputRows,
+        notes: inputNotes,
         referenceCoverage: 1,
-      ),
-      throwsArgumentError,
-    );
-    expect(
-      () => ProofreadResult(
-        proposedDocument: document([first, second]),
-        lines: [
-          row(second, ProofreadVerdict.green),
-          row(first, ProofreadVerdict.amber),
-        ],
-        referenceCoverage: 1,
-      ),
-      throwsArgumentError,
-    );
-  });
+      );
 
-  test('copies input collections so later caller mutation cannot alter result', () {
-    final lyric = line('hello', 0, 900, id: 'line-1');
-    final inputRows = <ProofreadLineResult>[row(lyric, ProofreadVerdict.green)];
-    final inputNotes = <String>['initial note'];
-    final result = ProofreadResult(
-      proposedDocument: document([lyric]),
-      lines: inputRows,
-      notes: inputNotes,
-      referenceCoverage: 1,
-    );
+      inputRows.clear();
+      inputNotes.add('late mutation');
 
-    inputRows.clear();
-    inputNotes.add('late mutation');
-
-    expect(result.lines, hasLength(1));
-    expect(result.notes, ['initial note']);
-    expect(() => result.notes.add('forbidden'), throwsUnsupportedError);
-  });
+      expect(result.lines, hasLength(1));
+      expect(result.notes, ['initial note']);
+      expect(() => result.notes.add('forbidden'), throwsUnsupportedError);
+    },
+  );
 
   test('validates timing intervals and confidence ranges', () {
     expect(

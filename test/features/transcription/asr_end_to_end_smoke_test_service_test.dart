@@ -27,43 +27,42 @@ void main() {
       if (await temp.exists()) await temp.delete(recursive: true);
     });
 
-    test('prepares missing environment then persists a verified lyric project',
-        () async {
-      final repository = MemoryProjectRepository();
-      final settings = _FakeSettingsStore();
-      final runtime = _FakeRuntimeManager(ready: false);
-      final workflow = _FakeWorkflow(
-        repository: repository,
-        produceLyrics: true,
-      );
-      final service = LocalAsrEndToEndSmokeTestService(
-        projectRepository: repository,
-        workflow: workflow,
-        settingsStore: settings,
-        runtimeManager: runtime,
-      );
+    test(
+      'prepares missing environment then persists a verified lyric project',
+      () async {
+        final repository = MemoryProjectRepository();
+        final settings = _FakeSettingsStore();
+        final runtime = _FakeRuntimeManager(ready: false);
+        final workflow = _FakeWorkflow(
+          repository: repository,
+          produceLyrics: true,
+        );
+        final service = LocalAsrEndToEndSmokeTestService(
+          projectRepository: repository,
+          workflow: workflow,
+          settingsStore: settings,
+          runtimeManager: runtime,
+        );
 
-      final result = await service.run(audio.path);
+        final result = await service.run(audio.path);
 
-      expect(runtime.installCalls, 1);
-      expect(settings.saved, isNotNull);
-      expect(workflow.transcribeCalls, 1);
-      expect(result.environmentInstalled, isTrue);
-      expect(result.lyricLineCount, 1);
-      expect(result.projectName, 'real-song · ASR 自检');
+        expect(runtime.installCalls, 1);
+        expect(settings.saved, isNotNull);
+        expect(workflow.transcribeCalls, 1);
+        expect(result.environmentInstalled, isTrue);
+        expect(result.lyricLineCount, 1);
+        expect(result.projectName, 'real-song · ASR 自检');
 
-      final project = await repository.getProjectById(result.projectId);
-      expect(project, isNotNull);
-      expect(project!.audioAsset!.originalPath, audio.absolute.path);
-      expect(project.currentStage, ProcessingStage.transcriptionComplete);
-      expect(project.status, ProjectStatus.editing);
-      expect(project.hasLyrics, isTrue);
-      expect(project.metadata['transcription'], isA<Map>());
-      expect(
-        (project.metadata['asrSmokeTest'] as Map)['status'],
-        'passed',
-      );
-    });
+        final project = await repository.getProjectById(result.projectId);
+        expect(project, isNotNull);
+        expect(project!.audioAsset!.originalPath, audio.absolute.path);
+        expect(project.currentStage, ProcessingStage.transcriptionComplete);
+        expect(project.status, ProjectStatus.editing);
+        expect(project.hasLyrics, isTrue);
+        expect(project.metadata['transcription'], isA<Map>());
+        expect((project.metadata['asrSmokeTest'] as Map)['status'], 'passed');
+      },
+    );
 
     test('reuses a ready environment without reinstalling', () async {
       final repository = MemoryProjectRepository();
@@ -87,40 +86,42 @@ void main() {
       expect(settings.saveCalls, 1);
     });
 
-    test('fails closed when production workflow leaves no editable lyrics',
-        () async {
-      final repository = MemoryProjectRepository();
-      final settings = _FakeSettingsStore(config: _configuredConfig);
-      final runtime = _FakeRuntimeManager(ready: true);
-      final workflow = _FakeWorkflow(
-        repository: repository,
-        produceLyrics: false,
-      );
-      final service = LocalAsrEndToEndSmokeTestService(
-        projectRepository: repository,
-        workflow: workflow,
-        settingsStore: settings,
-        runtimeManager: runtime,
-      );
+    test(
+      'fails closed when production workflow leaves no editable lyrics',
+      () async {
+        final repository = MemoryProjectRepository();
+        final settings = _FakeSettingsStore(config: _configuredConfig);
+        final runtime = _FakeRuntimeManager(ready: true);
+        final workflow = _FakeWorkflow(
+          repository: repository,
+          produceLyrics: false,
+        );
+        final service = LocalAsrEndToEndSmokeTestService(
+          projectRepository: repository,
+          workflow: workflow,
+          settingsStore: settings,
+          runtimeManager: runtime,
+        );
 
-      await expectLater(
-        service.run(audio.path),
-        throwsA(
-          isA<TranscriptionException>().having(
-            (error) => error.message,
-            'message',
-            contains('没有生成可校对的完整歌词工程'),
+        await expectLater(
+          service.run(audio.path),
+          throwsA(
+            isA<TranscriptionException>().having(
+              (error) => error.message,
+              'message',
+              contains('没有生成可校对的完整歌词工程'),
+            ),
           ),
-        ),
-      );
+        );
 
-      final projects = await repository.getAllProjects();
-      expect(projects, hasLength(1));
-      expect(
-        (projects.single.metadata['asrSmokeTest'] as Map)['status'],
-        'failed',
-      );
-    });
+        final projects = await repository.getAllProjects();
+        expect(projects, hasLength(1));
+        expect(
+          (projects.single.metadata['asrSmokeTest'] as Map)['status'],
+          'failed',
+        );
+      },
+    );
   });
 }
 
@@ -208,10 +209,7 @@ class _FakeRuntimeManager implements AsrRuntimeManager {
   ) async {
     installCalls++;
     _progress.add(
-      const AsrRuntimeInstallProgress(
-        progress: 0.5,
-        message: 'installing',
-      ),
+      const AsrRuntimeInstallProgress(progress: 0.5, message: 'installing'),
     );
     ready = true;
     return _configuredConfig.copyWith(mode: config.mode);
@@ -230,10 +228,7 @@ class _FakeWorkflow implements ProjectTranscriptionWorkflow {
   bool _running = false;
   int transcribeCalls = 0;
 
-  _FakeWorkflow({
-    required this.repository,
-    required this.produceLyrics,
-  });
+  _FakeWorkflow({required this.repository, required this.produceLyrics});
 
   @override
   Stream<TranscriptionProgress> get progressStream => _progress.stream;
@@ -273,9 +268,7 @@ class _FakeWorkflow implements ProjectTranscriptionWorkflow {
           ),
           metadata: {
             ...project.metadata,
-            'transcription': const {
-              'backend': 'fake-production-workflow',
-            },
+            'transcription': const {'backend': 'fake-production-workflow'},
           },
         ),
       );

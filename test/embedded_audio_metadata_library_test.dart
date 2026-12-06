@@ -18,7 +18,8 @@ class _FakeEmbeddedReader implements EmbeddedAudioMetadataReader {
       title: '中文标题 $calls',
       artist: '宇多田ヒカル',
       album: 'First Love',
-      artworkPath: '${file.parent.path}${Platform.pathSeparator}cover-$calls.jpg',
+      artworkPath:
+          '${file.parent.path}${Platform.pathSeparator}cover-$calls.jpg',
       genres: const ['J-Pop'],
       trackNumber: 3,
       year: 1999,
@@ -55,7 +56,10 @@ void main() {
     expect(entry.embeddedGenres, const ['J-Pop']);
     expect(entry.embeddedTrackNumber, 3);
     expect(entry.embeddedYear, 1999);
-    expect(entry.durationMs, const Duration(minutes: 4, seconds: 17).inMilliseconds);
+    expect(
+      entry.durationMs,
+      const Duration(minutes: 4, seconds: 17).inMilliseconds,
+    );
     expect(entry.metadataScannedAt, isNotNull);
 
     final restored = FileLocalMediaLibraryRepository(rootDirectory: root);
@@ -109,24 +113,27 @@ void main() {
     expect((await repository.getAll()).single.embeddedTitle, '中文标题 2');
   });
 
-  test('forced metadata refresh ignores an unchanged source fingerprint', () async {
-    final root = await Directory.systemTemp.createTemp('lyricforge-tags-');
-    addTearDown(() async {
-      if (await root.exists()) await root.delete(recursive: true);
-    });
+  test(
+    'forced metadata refresh ignores an unchanged source fingerprint',
+    () async {
+      final root = await Directory.systemTemp.createTemp('lyricforge-tags-');
+      addTearDown(() async {
+        if (await root.exists()) await root.delete(recursive: true);
+      });
 
-    final audio = File('${root.path}${Platform.pathSeparator}song.wav');
-    await audio.writeAsBytes(const [1, 2]);
-    final reader = _FakeEmbeddedReader();
-    final repository = FileLocalMediaLibraryRepository(
-      rootDirectory: root,
-      metadataReader: reader,
-    );
+      final audio = File('${root.path}${Platform.pathSeparator}song.wav');
+      await audio.writeAsBytes(const [1, 2]);
+      final reader = _FakeEmbeddedReader();
+      final repository = FileLocalMediaLibraryRepository(
+        rootDirectory: root,
+        metadataReader: reader,
+      );
 
-    await repository.addPaths([audio.path]);
-    await repository.refreshMetadata(force: true);
+      await repository.addPaths([audio.path]);
+      await repository.refreshMetadata(force: true);
 
-    expect(reader.calls, 2);
-    expect((await repository.getAll()).single.embeddedTitle, '中文标题 2');
-  });
+      expect(reader.calls, 2);
+      expect((await repository.getAll()).single.embeddedTitle, '中文标题 2');
+    },
+  );
 }

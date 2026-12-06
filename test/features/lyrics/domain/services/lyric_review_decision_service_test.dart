@@ -18,29 +18,38 @@ void main() {
     endTime: Duration(milliseconds: endMs),
   );
 
-  test('records a reviewed decision by stable ID and restores it by current index', () {
-    final document = LyricDocument(
-      language: 'en',
-      lines: [line('line-a', 'first'), line('line-b', 'second', startMs: 2000, endMs: 3000)],
-    );
-    final reviewed = service.setReviewed(
-      document,
-      0,
-      reviewed: true,
-      reviewedAt: reviewedAt,
-    );
+  test(
+    'records a reviewed decision by stable ID and restores it by current index',
+    () {
+      final document = LyricDocument(
+        language: 'en',
+        lines: [
+          line('line-a', 'first'),
+          line('line-b', 'second', startMs: 2000, endMs: 3000),
+        ],
+      );
+      final reviewed = service.setReviewed(
+        document,
+        0,
+        reviewed: true,
+        reviewedAt: reviewedAt,
+      );
 
-    expect(service.isReviewed(reviewed, 0), isTrue);
-    expect(service.isReviewed(reviewed, 1), isFalse);
-    expect(
-      (reviewed.metadata[LyricReviewDecisionService.metadataKey] as Map)['line-a']['reviewedAt'],
-      reviewedAt.toIso8601String(),
-    );
+      expect(service.isReviewed(reviewed, 0), isTrue);
+      expect(service.isReviewed(reviewed, 1), isFalse);
+      expect(
+        (reviewed.metadata[LyricReviewDecisionService.metadataKey]
+            as Map)['line-a']['reviewedAt'],
+        reviewedAt.toIso8601String(),
+      );
 
-    final reordered = reviewed.copyWith(lines: [reviewed.lines[1], reviewed.lines[0]]);
-    expect(service.isReviewed(reordered, 0), isFalse);
-    expect(service.isReviewed(reordered, 1), isTrue);
-  });
+      final reordered = reviewed.copyWith(
+        lines: [reviewed.lines[1], reviewed.lines[0]],
+      );
+      expect(service.isReviewed(reordered, 0), isFalse);
+      expect(service.isReviewed(reordered, 1), isTrue);
+    },
+  );
 
   test('text or timing changes invalidate a review decision automatically', () {
     final document = LyricDocument(
@@ -74,8 +83,14 @@ void main() {
 
     expect(service.isReviewed(reviewed, 0), isTrue);
     expect(service.isReviewed(cleared, 0), isFalse);
-    expect(cleared.metadata.containsKey(LyricReviewDecisionService.metadataKey), isFalse);
-    expect(document.metadata.containsKey(LyricReviewDecisionService.metadataKey), isFalse);
+    expect(
+      cleared.metadata.containsKey(LyricReviewDecisionService.metadataKey),
+      isFalse,
+    );
+    expect(
+      document.metadata.containsKey(LyricReviewDecisionService.metadataKey),
+      isFalse,
+    );
   });
 
   test('invalid index, missing stable ID and malformed metadata are safe', () {
@@ -127,15 +142,22 @@ void main() {
   test('stale decisions are pruned when the same line is re-reviewed', () {
     final document = LyricDocument(
       language: 'en',
-      lines: [line('line-a', 'first'), line('line-b', 'second', startMs: 2000, endMs: 3000)],
+      lines: [
+        line('line-a', 'first'),
+        line('line-b', 'second', startMs: 2000, endMs: 3000),
+      ],
     );
     final reviewed = service.setReviewed(document, 0, reviewed: true);
     final changed = reviewed.copyWith(
-      lines: [reviewed.lines[0].copyWith(text: 'edited'), reviewed.lines[1]],
+      lines: [
+        reviewed.lines[0].copyWith(text: 'edited'),
+        reviewed.lines[1],
+      ],
     );
     final next = service.setReviewed(changed, 1, reviewed: true);
 
-    final decisions = next.metadata[LyricReviewDecisionService.metadataKey] as Map;
+    final decisions =
+        next.metadata[LyricReviewDecisionService.metadataKey] as Map;
     expect(decisions.keys, ['line-b']);
   });
 }

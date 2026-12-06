@@ -5,17 +5,11 @@ import 'package:lyric_forge_ktv/features/player/data/services/desktop_audio_back
 void main() {
   test('Windows and Linux use media-kit outside the web build', () {
     expect(
-      shouldUseDesktopMediaKit(
-        isWeb: false,
-        platform: TargetPlatform.windows,
-      ),
+      shouldUseDesktopMediaKit(isWeb: false, platform: TargetPlatform.windows),
       isTrue,
     );
     expect(
-      shouldUseDesktopMediaKit(
-        isWeb: false,
-        platform: TargetPlatform.linux,
-      ),
+      shouldUseDesktopMediaKit(isWeb: false, platform: TargetPlatform.linux),
       isTrue,
     );
   });
@@ -34,10 +28,7 @@ void main() {
     }
 
     expect(
-      shouldUseDesktopMediaKit(
-        isWeb: true,
-        platform: TargetPlatform.windows,
-      ),
+      shouldUseDesktopMediaKit(isWeb: true, platform: TargetPlatform.windows),
       isFalse,
     );
   });

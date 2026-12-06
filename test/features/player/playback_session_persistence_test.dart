@@ -13,7 +13,9 @@ import 'package:lyric_forge_ktv/features/project/domain/models/audio_asset.dart'
 
 void main() {
   test('restores local queue, position and modes without autoplay', () async {
-    final root = await Directory.systemTemp.createTemp('elysium_session_local_');
+    final root = await Directory.systemTemp.createTemp(
+      'elysium_session_local_',
+    );
     addTearDown(() => root.delete(recursive: true));
     final one = File('${root.path}${Platform.pathSeparator}one.mp3');
     final two = File('${root.path}${Platform.pathSeparator}two.mp3');
@@ -47,9 +49,11 @@ void main() {
     expect(restored.currentIndex, 1);
     expect(restored.shuffleEnabled, isTrue);
     expect(restored.repeatMode, PlaybackRepeatMode.one);
-    for (var attempt = 0;
-        attempt < 20 && audio.lastSeek != const Duration(seconds: 42);
-        attempt++) {
+    for (
+      var attempt = 0;
+      attempt < 20 && audio.lastSeek != const Duration(seconds: 42);
+      attempt++
+    ) {
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
     expect(audio.loadProjectCalls, 1);
@@ -61,135 +65,158 @@ void main() {
     expect(audio.playCalls, 1);
   });
 
-  test('restored remote stream stays offline until the user presses play', () async {
-    final remoteUri = Uri.parse('http://192.168.1.8:4545/v1/tracks/abc/audio?token=t');
-    final remote = PlaybackItem(
-      id: 'remote:desktop:abc',
-      title: 'Remote Song',
-      artist: 'Remote Artist',
-      streamUri: remoteUri,
-      audioAsset: AudioAsset(
-        originalPath: remoteUri.toString(),
-        format: 'flac',
-        duration: const Duration(minutes: 4),
-        metadata: const {
-          'transferSource': 'media-hub-stream',
-          'remoteTrackId': 'abc',
-          'remoteArtworkUri':
-              'http://192.168.1.8:4545/v1/tracks/abc/artwork?token=t',
-        },
-      ),
-    );
-    final store = _GateSessionStore(
-      PlaybackSessionSnapshot(
-        state: PlaybackSessionState(queue: [remote], currentIndex: 0),
-        position: const Duration(seconds: 31),
-        savedAt: DateTime(2026, 10, 8),
-      ),
-    );
-    final audio = _FakeAudioPlayer();
-    final session = DefaultPlaybackSessionService(audio, sessionStore: store);
-    addTearDown(() async {
-      await session.dispose();
-      await audio.dispose();
-    });
-
-    final restoredFuture = session.stateStream.first;
-    store.release();
-    final restored = await restoredFuture;
-    expect(restored.currentItem?.id, remote.id);
-    expect(audio.loadUriCalls, 0);
-    expect(audio.playCalls, 0);
-
-    await session.togglePlayPause();
-    expect(audio.loadUriCalls, 1);
-    expect(audio.lastLoadedUri, remoteUri);
-    expect(audio.lastSeek, const Duration(seconds: 31));
-    expect(audio.playCalls, 1);
-  });
-
-  test('missing restored current file is pruned and does not leak its position',
-      () async {
-    final root = await Directory.systemTemp.createTemp('elysium_session_missing_');
-    addTearDown(() => root.delete(recursive: true));
-    final missing = '${root.path}${Platform.pathSeparator}missing.mp3';
-    final existing = File('${root.path}${Platform.pathSeparator}existing.mp3');
-    await existing.writeAsBytes(const [1]);
-
-    final store = _GateSessionStore(
-      PlaybackSessionSnapshot(
-        state: PlaybackSessionState(
-          queue: [
-            _localItem('missing', missing),
-            _localItem('existing', existing.path),
-          ],
-          currentIndex: 0,
-          repeatMode: PlaybackRepeatMode.all,
+  test(
+    'restored remote stream stays offline until the user presses play',
+    () async {
+      final remoteUri = Uri.parse(
+        'http://192.168.1.8:4545/v1/tracks/abc/audio?token=t',
+      );
+      final remote = PlaybackItem(
+        id: 'remote:desktop:abc',
+        title: 'Remote Song',
+        artist: 'Remote Artist',
+        streamUri: remoteUri,
+        audioAsset: AudioAsset(
+          originalPath: remoteUri.toString(),
+          format: 'flac',
+          duration: const Duration(minutes: 4),
+          metadata: const {
+            'transferSource': 'media-hub-stream',
+            'remoteTrackId': 'abc',
+            'remoteArtworkUri':
+                'http://192.168.1.8:4545/v1/tracks/abc/artwork?token=t',
+          },
         ),
-        position: const Duration(seconds: 55),
-        savedAt: DateTime(2026, 10, 8),
-      ),
-    );
-    final audio = _FakeAudioPlayer();
-    final session = DefaultPlaybackSessionService(audio, sessionStore: store);
-    addTearDown(() async {
-      await session.dispose();
-      await audio.dispose();
-    });
+      );
+      final store = _GateSessionStore(
+        PlaybackSessionSnapshot(
+          state: PlaybackSessionState(queue: [remote], currentIndex: 0),
+          position: const Duration(seconds: 31),
+          savedAt: DateTime(2026, 10, 8),
+        ),
+      );
+      final audio = _FakeAudioPlayer();
+      final session = DefaultPlaybackSessionService(audio, sessionStore: store);
+      addTearDown(() async {
+        await session.dispose();
+        await audio.dispose();
+      });
 
-    final restoredFuture = session.stateStream.first;
-    store.release();
-    final restored = await restoredFuture;
+      final restoredFuture = session.stateStream.first;
+      store.release();
+      final restored = await restoredFuture;
+      expect(restored.currentItem?.id, remote.id);
+      expect(audio.loadUriCalls, 0);
+      expect(audio.playCalls, 0);
 
-    expect(restored.queue.map((item) => item.id), ['existing']);
-    expect(restored.currentIndex, 0);
-    expect(restored.repeatMode, PlaybackRepeatMode.all);
-    expect(audio.loadProjectCalls, 1);
-    expect(audio.lastSeek, isNull,
-        reason: 'the deleted song position must not be applied to another song');
-    expect(audio.playCalls, 0);
-  });
+      await session.togglePlayPause();
+      expect(audio.loadUriCalls, 1);
+      expect(audio.lastLoadedUri, remoteUri);
+      expect(audio.lastSeek, const Duration(seconds: 31));
+      expect(audio.playCalls, 1);
+    },
+  );
 
-  test('session mutations persist queue, position, shuffle and repeat', () async {
-    final root = await Directory.systemTemp.createTemp('elysium_session_save_');
-    addTearDown(() => root.delete(recursive: true));
-    final one = File('${root.path}${Platform.pathSeparator}one.mp3');
-    final two = File('${root.path}${Platform.pathSeparator}two.mp3');
-    await one.writeAsBytes(const [1]);
-    await two.writeAsBytes(const [2]);
+  test(
+    'missing restored current file is pruned and does not leak its position',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'elysium_session_missing_',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final missing = '${root.path}${Platform.pathSeparator}missing.mp3';
+      final existing = File(
+        '${root.path}${Platform.pathSeparator}existing.mp3',
+      );
+      await existing.writeAsBytes(const [1]);
 
-    final store = _GateSessionStore(null);
-    final audio = _FakeAudioPlayer();
-    final session = DefaultPlaybackSessionService(audio, sessionStore: store);
-    addTearDown(() async {
-      await session.dispose();
-      await audio.dispose();
-    });
-    store.release();
+      final store = _GateSessionStore(
+        PlaybackSessionSnapshot(
+          state: PlaybackSessionState(
+            queue: [
+              _localItem('missing', missing),
+              _localItem('existing', existing.path),
+            ],
+            currentIndex: 0,
+            repeatMode: PlaybackRepeatMode.all,
+          ),
+          position: const Duration(seconds: 55),
+          savedAt: DateTime(2026, 10, 8),
+        ),
+      );
+      final audio = _FakeAudioPlayer();
+      final session = DefaultPlaybackSessionService(audio, sessionStore: store);
+      addTearDown(() async {
+        await session.dispose();
+        await audio.dispose();
+      });
 
-    await session.setQueue(
-      [_localItem('one', one.path), _localItem('two', two.path)],
-      startIndex: 0,
-    );
-    await session.seek(const Duration(seconds: 18));
-    await session.setShuffleEnabled(true);
-    await session.setRepeatMode(PlaybackRepeatMode.all);
-    await Future<void>.delayed(const Duration(milliseconds: 350));
+      final restoredFuture = session.stateStream.first;
+      store.release();
+      final restored = await restoredFuture;
 
-    final saved = store.lastSaved;
-    expect(saved, isNotNull);
-    expect(saved!.state.queue.length, 2);
-    expect(saved.state.currentItem?.id, 'one');
-    expect(saved.state.shuffleEnabled, isTrue);
-    expect(saved.state.repeatMode, PlaybackRepeatMode.all);
-    expect(saved.position, const Duration(seconds: 18));
-  });
+      expect(restored.queue.map((item) => item.id), ['existing']);
+      expect(restored.currentIndex, 0);
+      expect(restored.repeatMode, PlaybackRepeatMode.all);
+      expect(audio.loadProjectCalls, 1);
+      expect(
+        audio.lastSeek,
+        isNull,
+        reason: 'the deleted song position must not be applied to another song',
+      );
+      expect(audio.playCalls, 0);
+    },
+  );
+
+  test(
+    'session mutations persist queue, position, shuffle and repeat',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'elysium_session_save_',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final one = File('${root.path}${Platform.pathSeparator}one.mp3');
+      final two = File('${root.path}${Platform.pathSeparator}two.mp3');
+      await one.writeAsBytes(const [1]);
+      await two.writeAsBytes(const [2]);
+
+      final store = _GateSessionStore(null);
+      final audio = _FakeAudioPlayer();
+      final session = DefaultPlaybackSessionService(audio, sessionStore: store);
+      addTearDown(() async {
+        await session.dispose();
+        await audio.dispose();
+      });
+      store.release();
+
+      await session.setQueue([
+        _localItem('one', one.path),
+        _localItem('two', two.path),
+      ], startIndex: 0);
+      await session.seek(const Duration(seconds: 18));
+      await session.setShuffleEnabled(true);
+      await session.setRepeatMode(PlaybackRepeatMode.all);
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+
+      final saved = store.lastSaved;
+      expect(saved, isNotNull);
+      expect(saved!.state.queue.length, 2);
+      expect(saved.state.currentItem?.id, 'one');
+      expect(saved.state.shuffleEnabled, isTrue);
+      expect(saved.state.repeatMode, PlaybackRepeatMode.all);
+      expect(saved.position, const Duration(seconds: 18));
+    },
+  );
 
   test('file store round-trips local and remote playback items', () async {
-    final root = await Directory.systemTemp.createTemp('elysium_session_store_');
+    final root = await Directory.systemTemp.createTemp(
+      'elysium_session_store_',
+    );
     addTearDown(() => root.delete(recursive: true));
     final store = FilePlaybackSessionStore(rootDirectory: root);
-    final remoteUri = Uri.parse('https://desktop.test/v1/tracks/r1/audio?token=secret');
+    final remoteUri = Uri.parse(
+      'https://desktop.test/v1/tracks/r1/audio?token=secret',
+    );
     final snapshot = PlaybackSessionSnapshot(
       state: PlaybackSessionState(
         queue: [
@@ -204,10 +231,7 @@ void main() {
               originalPath: remoteUri.toString(),
               format: 'flac',
               duration: const Duration(seconds: 90),
-              metadata: const {
-                'album': 'Album',
-                'remoteTrackId': 'r1',
-              },
+              metadata: const {'album': 'Album', 'remoteTrackId': 'r1'},
             ),
           ),
         ],

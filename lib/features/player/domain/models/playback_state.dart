@@ -30,17 +30,17 @@ class PlaybackState {
 
   /// 初始状态
   const PlaybackState.idle()
-      : isPlaying = false,
-        isBuffering = false,
-        isCompleted = false,
-        isLoading = false,
-        position = Duration.zero,
-        duration = null,
-        bufferedPosition = Duration.zero,
-        speed = 1.0,
-        volume = 1.0,
-        currentSource = null,
-        error = null;
+    : isPlaying = false,
+      isBuffering = false,
+      isCompleted = false,
+      isLoading = false,
+      position = Duration.zero,
+      duration = null,
+      bufferedPosition = Duration.zero,
+      speed = 1.0,
+      volume = 1.0,
+      currentSource = null,
+      error = null;
 
   /// 当前进度百分比 (0.0 - 1.0)
   double get progressPercent {

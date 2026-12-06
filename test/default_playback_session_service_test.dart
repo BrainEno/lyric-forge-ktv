@@ -34,18 +34,21 @@ void main() {
       expect(audio.loadedIds, ['a', 'c']);
     });
 
-    test('removing an item before current keeps the same song active', () async {
-      final items = [_item('a'), _item('b'), _item('c')];
-      await session.setQueue(items, startIndex: 2);
-      final loadCount = audio.loadedIds.length;
+    test(
+      'removing an item before current keeps the same song active',
+      () async {
+        final items = [_item('a'), _item('b'), _item('c')];
+        await session.setQueue(items, startIndex: 2);
+        final loadCount = audio.loadedIds.length;
 
-      await session.removeAt(0);
+        await session.removeAt(0);
 
-      expect(session.currentState.queue.map((item) => item.id), ['b', 'c']);
-      expect(session.currentState.currentIndex, 1);
-      expect(session.currentState.currentItem?.id, 'c');
-      expect(audio.loadedIds.length, loadCount);
-    });
+        expect(session.currentState.queue.map((item) => item.id), ['b', 'c']);
+        expect(session.currentState.currentIndex, 1);
+        expect(session.currentState.currentItem?.id, 'c');
+        expect(audio.loadedIds.length, loadCount);
+      },
+    );
 
     test('removing current advances to the next item', () async {
       final items = [_item('a'), _item('b'), _item('c')];
@@ -81,21 +84,32 @@ void main() {
       expect(audio.stopCount, 1);
     });
 
-    test('moving items preserves the active song without reloading audio', () async {
-      final items = [_item('a'), _item('b'), _item('c')];
-      await session.setQueue(items, startIndex: 1);
-      final loadCount = audio.loadedIds.length;
+    test(
+      'moving items preserves the active song without reloading audio',
+      () async {
+        final items = [_item('a'), _item('b'), _item('c')];
+        await session.setQueue(items, startIndex: 1);
+        final loadCount = audio.loadedIds.length;
 
-      await session.moveItem(1, 2);
+        await session.moveItem(1, 2);
 
-      expect(session.currentState.queue.map((item) => item.id), ['a', 'c', 'b']);
-      expect(session.currentState.currentIndex, 2);
-      expect(session.currentState.currentItem?.id, 'b');
-      expect(audio.loadedIds.length, loadCount);
-    });
+        expect(session.currentState.queue.map((item) => item.id), [
+          'a',
+          'c',
+          'b',
+        ]);
+        expect(session.currentState.currentIndex, 2);
+        expect(session.currentState.currentItem?.id, 'b');
+        expect(audio.loadedIds.length, loadCount);
+      },
+    );
 
     test('clearQueue keeps current song by default', () async {
-      await session.setQueue([_item('a'), _item('b'), _item('c')], startIndex: 1);
+      await session.setQueue([
+        _item('a'),
+        _item('b'),
+        _item('c'),
+      ], startIndex: 1);
 
       await session.clearQueue();
 
@@ -114,61 +128,87 @@ void main() {
       expect(audio.stopCount, 1);
     });
 
-    test('shuffle preserves current prefix and disabling restores order', () async {
-      final items = [_item('a'), _item('b'), _item('c'), _item('d'), _item('e')];
-      await session.setQueue(items, startIndex: 1);
+    test(
+      'shuffle preserves current prefix and disabling restores order',
+      () async {
+        final items = [
+          _item('a'),
+          _item('b'),
+          _item('c'),
+          _item('d'),
+          _item('e'),
+        ];
+        await session.setQueue(items, startIndex: 1);
 
-      await session.setShuffleEnabled(true);
+        await session.setShuffleEnabled(true);
 
-      expect(session.currentState.shuffleEnabled, isTrue);
-      expect(session.currentState.currentItem?.id, 'b');
-      expect(session.currentState.queue.take(2).map((item) => item.id), ['a', 'b']);
-      expect(
-        session.currentState.queue.skip(2).map((item) => item.id).toSet(),
-        {'c', 'd', 'e'},
-      );
+        expect(session.currentState.shuffleEnabled, isTrue);
+        expect(session.currentState.currentItem?.id, 'b');
+        expect(session.currentState.queue.take(2).map((item) => item.id), [
+          'a',
+          'b',
+        ]);
+        expect(
+          session.currentState.queue.skip(2).map((item) => item.id).toSet(),
+          {'c', 'd', 'e'},
+        );
 
-      await session.setShuffleEnabled(false);
+        await session.setShuffleEnabled(false);
 
-      expect(session.currentState.shuffleEnabled, isFalse);
-      expect(session.currentState.queue.map((item) => item.id),
-          ['a', 'b', 'c', 'd', 'e']);
-      expect(session.currentState.currentItem?.id, 'b');
-    });
+        expect(session.currentState.shuffleEnabled, isFalse);
+        expect(session.currentState.queue.map((item) => item.id), [
+          'a',
+          'b',
+          'c',
+          'd',
+          'e',
+        ]);
+        expect(session.currentState.currentItem?.id, 'b');
+      },
+    );
 
-    test('repeat all wraps manual next from the end to the first song', () async {
-      await session.setQueue([_item('a'), _item('b')], startIndex: 1);
-      await session.setRepeatMode(PlaybackRepeatMode.all);
+    test(
+      'repeat all wraps manual next from the end to the first song',
+      () async {
+        await session.setQueue([_item('a'), _item('b')], startIndex: 1);
+        await session.setRepeatMode(PlaybackRepeatMode.all);
 
-      await session.skipNext();
+        await session.skipNext();
 
-      expect(session.currentState.currentItem?.id, 'a');
-      expect(audio.loadedIds.last, 'a');
-    });
+        expect(session.currentState.currentItem?.id, 'a');
+        expect(audio.loadedIds.last, 'a');
+      },
+    );
 
-    test('repeat all wraps previous from the first song when near start', () async {
-      await session.setQueue([_item('a'), _item('b'), _item('c')]);
-      await audio.setPosition(const Duration(seconds: 2));
-      await session.setRepeatMode(PlaybackRepeatMode.all);
+    test(
+      'repeat all wraps previous from the first song when near start',
+      () async {
+        await session.setQueue([_item('a'), _item('b'), _item('c')]);
+        await audio.setPosition(const Duration(seconds: 2));
+        await session.setRepeatMode(PlaybackRepeatMode.all);
 
-      await session.skipPrevious();
+        await session.skipPrevious();
 
-      expect(session.currentState.currentItem?.id, 'c');
-      expect(audio.loadedIds.last, 'c');
-    });
+        expect(session.currentState.currentItem?.id, 'c');
+        expect(audio.loadedIds.last, 'c');
+      },
+    );
 
-    test('repeat one reloads the same song after automatic completion', () async {
-      await session.setQueue([_item('a'), _item('b')]);
-      await session.setRepeatMode(PlaybackRepeatMode.one);
-      final before = audio.loadedIds.length;
+    test(
+      'repeat one reloads the same song after automatic completion',
+      () async {
+        await session.setQueue([_item('a'), _item('b')]);
+        await session.setRepeatMode(PlaybackRepeatMode.one);
+        final before = audio.loadedIds.length;
 
-      await audio.complete();
-      await _flushAsyncPlayback();
+        await audio.complete();
+        await _flushAsyncPlayback();
 
-      expect(session.currentState.currentItem?.id, 'a');
-      expect(audio.loadedIds.length, greaterThan(before));
-      expect(audio.loadedIds.last, 'a');
-    });
+        expect(session.currentState.currentItem?.id, 'a');
+        expect(audio.loadedIds.length, greaterThan(before));
+        expect(audio.loadedIds.last, 'a');
+      },
+    );
 
     test('repeat one does not block an explicit manual next action', () async {
       await session.setQueue([_item('a'), _item('b')]);

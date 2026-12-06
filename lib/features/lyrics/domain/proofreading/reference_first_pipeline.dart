@@ -91,7 +91,8 @@ class ReferenceFirstPipeline {
     required ReferenceLyricInput reference,
     Set<int> protectedDraftIndices = const {},
     Duration? audioDuration,
-    double autoReplaceThreshold = LyricAlignmentService.defaultAutoReplaceThreshold,
+    double autoReplaceThreshold =
+        LyricAlignmentService.defaultAutoReplaceThreshold,
   }) {
     if (!autoReplaceThreshold.isFinite ||
         autoReplaceThreshold < 0 ||
@@ -112,13 +113,16 @@ class ReferenceFirstPipeline {
     final originalRefIndices = <int>[];
     var cleanIndex = 0;
     for (var i = 0; i < reference.lines.length; i++) {
-      if (removed.contains(i) || reference.lines[i].text.trim().isEmpty) continue;
+      if (removed.contains(i) || reference.lines[i].text.trim().isEmpty)
+        continue;
       final original = reference.lines[i];
-      refs.add(ReferenceLyricLine(
-        text: sanitized.lines[cleanIndex++],
-        startTime: original.startTime,
-        endTime: original.endTime,
-      ));
+      refs.add(
+        ReferenceLyricLine(
+          text: sanitized.lines[cleanIndex++],
+          startTime: original.startTime,
+          endTime: original.endTime,
+        ),
+      );
       originalRefIndices.add(i);
     }
     if (refs.isEmpty) {
@@ -141,7 +145,8 @@ class ReferenceFirstPipeline {
       acceptedReferenceIndices: {
         for (final entry in alignment.entries) entry.referenceIndex,
       },
-      acceptedMissingReferenceIndices: alignment.missingReferenceIndices.toSet(),
+      acceptedMissingReferenceIndices: alignment.missingReferenceIndices
+          .toSet(),
       protectedLineIndices: protectedDraftIndices,
       audioDuration: audioDuration,
     );
@@ -162,7 +167,8 @@ class ReferenceFirstPipeline {
     }
     final dropApplied = {
       for (final item in dropped)
-        if (applied.appliedIndexByOriginalIndex[item.draftIndex] case final int at)
+        if (applied.appliedIndexByOriginalIndex[item.draftIndex]
+            case final int at)
           at,
     };
     final outputAt = <int, int>{};
@@ -182,14 +188,15 @@ class ReferenceFirstPipeline {
       final outputIndex = appliedIndex == null ? null : outputAt[appliedIndex];
       if (outputIndex == null) throw StateError('Missing reference output row');
       final source = refs[entry.referenceIndex];
-      final protected = entry.asrLineIndex != null &&
+      final protected =
+          entry.asrLineIndex != null &&
           protectedDraftIndices.contains(entry.asrLineIndex);
       final provenance = protected
           ? _sourceProvenance(draft, draft.lines[entry.asrLineIndex!])
           : applied.timingProvenanceByAppliedIndex[appliedIndex!] ??
-              (source.startTime != null
-                  ? LyricTimingProvenance.reference
-                  : LyricTimingProvenance.mappedAsr);
+                (source.startTime != null
+                    ? LyricTimingProvenance.reference
+                    : LyricTimingProvenance.mappedAsr);
       final reasons = <ReferenceFirstReason>{};
       if (protected) {
         reasons.add(ReferenceFirstReason.protectedLine);
@@ -209,9 +216,11 @@ class ReferenceFirstPipeline {
         if (source.startTime != null) {
           reasons.add(ReferenceFirstReason.referenceTimestamp);
         } else if (entry.asrLineIndex == null) {
-          reasons.add(provenance == LyricTimingProvenance.estimatedTail
-              ? ReferenceFirstReason.estimatedTailTiming
-              : ReferenceFirstReason.interpolatedTiming);
+          reasons.add(
+            provenance == LyricTimingProvenance.estimatedTail
+                ? ReferenceFirstReason.estimatedTailTiming
+                : ReferenceFirstReason.interpolatedTiming,
+          );
         } else {
           reasons.add(ReferenceFirstReason.mappedAsrTiming);
         }
@@ -219,8 +228,11 @@ class ReferenceFirstPipeline {
             (source.endTime == null || source.endTime! <= source.startTime!)) {
           reasons.add(ReferenceFirstReason.interpolatedTiming);
         }
-        if (warnings.isNotEmpty) reasons.add(ReferenceFirstReason.referenceImportWarning);
-        if (applied.timelineRepairs.any((repair) => repair.lineIndex == appliedIndex)) {
+        if (warnings.isNotEmpty)
+          reasons.add(ReferenceFirstReason.referenceImportWarning);
+        if (applied.timelineRepairs.any(
+          (repair) => repair.lineIndex == appliedIndex,
+        )) {
           reasons.add(ReferenceFirstReason.timelineAdjusted);
         }
       }
@@ -230,14 +242,16 @@ class ReferenceFirstPipeline {
         line: outputLines[outputIndex],
         verdict: protected
             ? ReferenceFirstVerdictLevel.locked
-            : _needsReview(reasons) ? ReferenceFirstVerdictLevel.amber
+            : _needsReview(reasons)
+            ? ReferenceFirstVerdictLevel.amber
             : ReferenceFirstVerdictLevel.green,
         reasons: reasons,
-        timingProvenance: reasons.contains(ReferenceFirstReason.timelineAdjusted)
+        timingProvenance:
+            reasons.contains(ReferenceFirstReason.timelineAdjusted)
             ? LyricTimingProvenance.autoRepaired
             : reasons.contains(ReferenceFirstReason.interpolatedTiming)
-                ? LyricTimingProvenance.interpolated
-                : provenance,
+            ? LyricTimingProvenance.interpolated
+            : provenance,
       );
     }
 
@@ -289,22 +303,27 @@ class ReferenceFirstPipeline {
     );
   }
 
-  int? _insertionIndex(List<AppliedReferenceInsertion> insertions, int refIndex) {
+  int? _insertionIndex(
+    List<AppliedReferenceInsertion> insertions,
+    int refIndex,
+  ) {
     for (final item in insertions) {
       if (item.referenceIndex == refIndex) return item.appliedLineIndex;
     }
     return null;
   }
 
-  bool _needsReview(Set<ReferenceFirstReason> reasons) => reasons.any((reason) =>
-      reason != ReferenceFirstReason.referenceTimestamp &&
-      reason != ReferenceFirstReason.mappedAsrTiming);
+  bool _needsReview(Set<ReferenceFirstReason> reasons) => reasons.any(
+    (reason) =>
+        reason != ReferenceFirstReason.referenceTimestamp &&
+        reason != ReferenceFirstReason.mappedAsrTiming,
+  );
 
   LyricTimingProvenance _sourceProvenance(LyricDocument doc, LyricLine line) {
     final stored = doc.metadata[kLyricTimingProvenanceKey];
     return stored is Map && line.id != null
         ? LyricTimingProvenance.fromName(stored[line.id]) ??
-            LyricTimingProvenance.manual
+              LyricTimingProvenance.manual
         : LyricTimingProvenance.manual;
   }
 }
