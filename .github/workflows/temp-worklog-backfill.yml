@@ -1,5 +1,8 @@
 name: Temporary work-log backfill
 on:
+  push:
+    branches: [arena/16d0859f-lyric-forge-ktv]
+    paths: [.github/workflows/temp-worklog-backfill.yml]
   workflow_dispatch:
     inputs:
       issue:
