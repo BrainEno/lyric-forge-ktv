@@ -40,34 +40,25 @@ jobs:
       - name: Resolve Flutter packages
         run: flutter pub get --enforce-lockfile && git diff --exit-code -- pubspec.lock analysis_options.yaml
 
-      # Check all Dart files touched by this diff. Formatting is blocking, while
-      # the file list stays scoped to avoid unrelated historical formatter debt.
-      - name: Format check for changed Dart files
+      # Every tracked Dart file must be formatted. The check runs over the full
+      # tree (not just the diff) so formatter debt cannot persist unnoticed.
+      - name: Format check for all tracked Dart files
         shell: bash
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          if [[ -n "$BASE_SHA" && "$BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
-            mapfile -t dart_files < <(git diff --name-only --diff-filter=AM "$BASE_SHA" "$GITHUB_SHA" -- '*.dart')
-          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            mapfile -t dart_files < <(git diff --name-only --diff-filter=AM "${GITHUB_SHA}^" "$GITHUB_SHA" -- '*.dart')
-          else
-            dart_files=()
-          fi
-
+          mapfile -d '' -t dart_files < <(git ls-files -z -- '*.dart')
           if (( ${#dart_files[@]} == 0 )); then
-            echo "No changed Dart files to format-check."
-            exit 0
+            echo "::error::No tracked Dart files found; refusing to pass an empty format check."
+            exit 1
           fi
 
-          printf 'Checking %s changed Dart file(s).\n' "${#dart_files[@]}"
+          printf 'Checking %s tracked Dart file(s).\n' "${#dart_files[@]}"
           if dart format --output=none --set-exit-if-changed "${dart_files[@]}"; then
             exit 0
           fi
 
-          echo "Formatter differences follow; apply them to the changed Dart files."
-          dart format "${dart_files[@]}"
-          git --no-pager diff -- "${dart_files[@]}"
+          echo "Formatter differences found; applying them so the diff can be reviewed."
+          dart format "${dart_files[@]}" >/dev/null
+          git --no-pager diff --stat -- "${dart_files[@]}"
           exit 1
 
       # Vendored backend tests run with the app's locked dependency graph;

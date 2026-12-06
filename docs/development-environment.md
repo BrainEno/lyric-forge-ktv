@@ -12,7 +12,7 @@ On macOS/Linux/Git Bash:
 
 ```bash
 bash scripts/check_flutter_sdk.sh
-dart format --output=none --set-exit-if-changed <changed-dart-files>
+dart format --output=none --set-exit-if-changed $(git ls-files "*.dart")
 bash scripts/quality_gate.sh
 ```
 
@@ -20,7 +20,7 @@ On Windows PowerShell:
 
 ```powershell
 .\scripts\check_flutter_sdk.ps1
-dart format --output=none --set-exit-if-changed <changed-dart-files>
+dart format --output=none --set-exit-if-changed (git ls-files "*.dart")
 .\scripts\quality_gate.ps1
 ```
 
