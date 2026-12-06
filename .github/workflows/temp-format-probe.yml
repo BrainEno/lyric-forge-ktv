@@ -1,0 +1,58 @@
+name: Temporary format probe (batch 1 diagnosis)
+
+# TEMPORARY diagnostic: reproduces the changed-file format check of PR #533 and
+# posts the formatter diff as PR comments. Remove with the diagnosis.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number that receives the comments.
+        required: true
+        default: "533"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Reproduce the changed-file format check and post the diff
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          set -u
+          mapfile -t dart_files < <(git diff --name-only --diff-filter=AM origin/main HEAD -- '*.dart')
+          printf 'files=%s\n' "${#dart_files[@]}" > /tmp/meta.txt
+          printf '%s\n' "${dart_files[@]}" >> /tmp/meta.txt
+          dart format --output=none --set-exit-if-changed "${dart_files[@]}" > /tmp/check.txt 2>&1
+          echo "check exit=$?" >> /tmp/meta.txt
+          dart format --output=show "${dart_files[@]}" > /tmp/show.txt 2>&1
+          dart format "${dart_files[@]}" > /tmp/format-out.txt 2>&1
+          git --no-pager diff -- "${dart_files[@]}" > /tmp/inplace.diff
+          echo "inplace diff bytes=$(wc -c < /tmp/inplace.diff)" >> /tmp/meta.txt
+          {
+            echo "probe-diag"; cat /tmp/meta.txt; echo "--- check output"; head -c 20000 /tmp/check.txt
+          } > /tmp/body-meta.txt
+          gh pr comment "$PR_NUMBER" --body-file /tmp/body-meta.txt
+          base64 -w0 /tmp/inplace.diff | gzip -9 | base64 -w0 > /tmp/d.b64
+          split -b 50000 -d -a 2 /tmp/d.b64 /tmp/dchunk-
+          total=$(ls /tmp/dchunk-* | wc -l)
+          for c in /tmp/dchunk-*; do
+            n=$(basename "$c" | sed 's/^dchunk-//')
+            { echo "<!-- temp-format-probe diag $n of $total -->"; echo '```'; cat "$c"; echo; echo '```'; } > /tmp/dbody-$n.txt
+            gh pr comment "$PR_NUMBER" --body-file /tmp/dbody-$n.txt
+          done
+          echo "posted diag chunks=$total"
