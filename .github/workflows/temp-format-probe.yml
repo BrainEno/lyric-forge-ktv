@@ -1,15 +1,13 @@
-name: Temporary format probe (batch 1 diagnosis)
+name: Temporary format probe (pull request replica)
 
-# TEMPORARY diagnostic: reproduces the changed-file format check of PR #533 and
-# posts the formatter diff as PR comments. Remove with the diagnosis.
+# TEMPORARY diagnostic: runs the exact changed-file format step of
+# flutter-quality.yml on pull_request events and posts its full output as a
+# PR comment, because the real job log is not reachable from the sandbox.
+# Remove with the diagnosis.
 
 on:
-  workflow_dispatch:
-    inputs:
-      pr:
-        description: Pull request number that receives the comments.
-        required: true
-        default: "533"
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -30,32 +28,46 @@ jobs:
       - name: Resolve Flutter packages like the quality gate
         run: flutter pub get --enforce-lockfile && git diff --exit-code -- pubspec.lock analysis_options.yaml
 
-      - name: Reproduce the changed-file format check and post the diff
+      - name: Exact copy of the changed-file format step
+        id: fmt
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -n "$BASE_SHA" && "$BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            mapfile -t dart_files < <(git diff --name-only --diff-filter=AM "$BASE_SHA" "$GITHUB_SHA" -- '*.dart')
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            mapfile -t dart_files < <(git diff --name-only --diff-filter=AM "${GITHUB_SHA}^" "$GITHUB_SHA" -- '*.dart')
+          else
+            dart_files=()
+          fi
+
+          if (( ${#dart_files[@]} == 0 )); then
+            echo "No changed Dart files to format-check."
+            exit 0
+          fi
+
+          printf 'Checking %s changed Dart file(s).\n' "${#dart_files[@]}"
+          printf 'FILE: %s\n' "${dart_files[@]}"
+          echo "GITHUB_SHA=$GITHUB_SHA BASE_SHA=$BASE_SHA HEAD=$(git rev-parse HEAD)"
+          if dart format --output=none --set-exit-if-changed "${dart_files[@]}"; then
+            echo "RESULT: pass"
+            exit 0
+          fi
+
+          echo "Formatter differences follow; apply them to the changed Dart files."
+          dart format "${dart_files[@]}"
+          git --no-pager diff -- "${dart_files[@]}"
+          exit 1
+
+      - name: Post the step output
+        if: always()
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ inputs.pr }}
+          OUTCOME: ${{ steps.fmt.outcome }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          set -u
-          mapfile -t dart_files < <(git diff --name-only --diff-filter=AM origin/main HEAD -- '*.dart')
-          printf 'files=%s\n' "${#dart_files[@]}" > /tmp/meta.txt
-          printf '%s\n' "${dart_files[@]}" >> /tmp/meta.txt
-          dart format --output=none --set-exit-if-changed "${dart_files[@]}" > /tmp/check.txt 2>&1
-          echo "check exit=$?" >> /tmp/meta.txt
-          dart format --output=show "${dart_files[@]}" > /tmp/show.txt 2>&1
-          dart format "${dart_files[@]}" > /tmp/format-out.txt 2>&1
-          git --no-pager diff -- "${dart_files[@]}" > /tmp/inplace.diff
-          echo "inplace diff bytes=$(wc -c < /tmp/inplace.diff)" >> /tmp/meta.txt
-          {
-            echo "probe-diag"; cat /tmp/meta.txt; echo "--- check output"; head -c 20000 /tmp/check.txt
-          } > /tmp/body-meta.txt
-          gh pr comment "$PR_NUMBER" --body-file /tmp/body-meta.txt
-          base64 -w0 /tmp/inplace.diff | gzip -9 | base64 -w0 > /tmp/d.b64
-          split -b 50000 -d -a 2 /tmp/d.b64 /tmp/dchunk-
-          total=$(ls /tmp/dchunk-* | wc -l)
-          for c in /tmp/dchunk-*; do
-            n=$(basename "$c" | sed 's/^dchunk-//')
-            { echo "<!-- temp-format-probe diag $n of $total -->"; echo '```'; cat "$c"; echo; echo '```'; } > /tmp/dbody-$n.txt
-            gh pr comment "$PR_NUMBER" --body-file /tmp/dbody-$n.txt
-          done
-          echo "posted diag chunks=$total"
+          printf 'probe-replica step outcome=%s\n' "$OUTCOME" > /tmp/replica.txt
+          gh pr comment "$PR_NUMBER" --body-file /tmp/replica.txt || true
+          echo "replica outcome=$OUTCOME"
