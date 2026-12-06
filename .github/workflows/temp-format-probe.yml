@@ -1,0 +1,47 @@
+name: Temporary Dart format probe
+
+# TEMPORARY diagnostic for #230 (dart format debt). Runs the pinned SDK's
+# `dart format` in place over every tracked Dart file and exports the resulting
+# patch as base64 annotation chunks, because job logs and artifacts are not
+# reachable from the sandbox. Remove in the commit that lands the format work.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Format every tracked Dart file in place and export the patch
+        shell: bash
+        run: |
+          set -u
+          dart --version
+          git ls-files -z '*.dart' > /tmp/dart-files.z
+          count=$(tr -cd '\0' < /tmp/dart-files.z | wc -c)
+          echo "::notice title=probe-meta::tracked dart files=$count"
+          xargs -0 dart format < /tmp/dart-files.z > /tmp/format-stdout.txt 2>&1
+          echo "::notice title=probe-meta::dart format exit=$?"
+          git diff --stat > /tmp/diffstat.txt
+          git diff --name-only > /tmp/changed.txt
+          echo "::notice title=probe-meta::changed files=$(wc -l < /tmp/changed.txt)"
+          while IFS= read -r line; do echo "::notice title=changed-file::$line"; done < /tmp/changed.txt
+          git diff --binary > /tmp/format.patch
+          echo "::notice title=probe-meta::patch bytes=$(wc -c < /tmp/format.patch) sha256=$(sha256sum /tmp/format.patch | cut -c1-64)"
+          gzip -9 -c /tmp/format.patch | base64 -w0 > /tmp/format.b64
+          echo "::notice title=probe-meta::b64 chars=$(wc -c < /tmp/format.b64)"
+          split -b 28000 -d -a 3 /tmp/format.b64 /tmp/chunk-
+          for c in /tmp/chunk-*; do
+            n=$(basename "$c" | sed 's/^chunk-//')
+            echo "::notice title=patch-chunk-$n::$(cat "$c")"
+          done
+          echo "::notice title=probe-meta::chunks=$(ls /tmp/chunk-* | wc -l)"
