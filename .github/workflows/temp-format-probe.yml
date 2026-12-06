@@ -34,6 +34,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
+          exec > >(tee /tmp/fmt-out.txt) 2>&1
           if [[ -n "$BASE_SHA" && "$BASE_SHA" != "0000000000000000000000000000000000000000" ]]; then
             mapfile -t dart_files < <(git diff --name-only --diff-filter=AM "$BASE_SHA" "$GITHUB_SHA" -- '*.dart')
           elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
@@ -68,6 +69,9 @@ jobs:
           OUTCOME: ${{ steps.fmt.outcome }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          printf 'probe-replica step outcome=%s\n' "$OUTCOME" > /tmp/replica.txt
+          {
+            printf 'probe-replica step outcome=%s\n' "$OUTCOME"
+            head -c 40000 /tmp/fmt-out.txt 2>/dev/null
+          } > /tmp/replica.txt
           gh pr comment "$PR_NUMBER" --body-file /tmp/replica.txt || true
           echo "replica outcome=$OUTCOME"
