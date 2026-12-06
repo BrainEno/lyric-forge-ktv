@@ -72,7 +72,10 @@ void main() {
       referenceCoverage: 0.9,
     );
 
-    expect(referenceFirst.effectiveStrategy, LyricSourceStrategy.referenceFirst);
+    expect(
+      referenceFirst.effectiveStrategy,
+      LyricSourceStrategy.referenceFirst,
+    );
     expect(referenceFirst.autoFellBackToAsr, isFalse);
     expect(asrFirst.effectiveStrategy, LyricSourceStrategy.asrFirst);
     expect(asrFirst.autoFellBackToAsr, isFalse);

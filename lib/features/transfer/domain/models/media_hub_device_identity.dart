@@ -27,7 +27,7 @@ class MediaHubDeviceIdentity {
   }
 
   Map<String, dynamic> toJson() => {
-        'deviceId': deviceId,
-        'discoveryKey': discoveryKey,
-      };
+    'deviceId': deviceId,
+    'discoveryKey': discoveryKey,
+  };
 }

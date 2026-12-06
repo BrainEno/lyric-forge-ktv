@@ -75,8 +75,9 @@ class KtvMicrophoneState {
       micGain: micGain ?? this.micGain,
       monitorDelay: monitorDelay ?? this.monitorDelay,
       inputLevel: inputLevel ?? this.inputLevel,
-      engineLatency:
-          clearEngineLatency ? null : (engineLatency ?? this.engineLatency),
+      engineLatency: clearEngineLatency
+          ? null
+          : (engineLatency ?? this.engineLatency),
       error: clearError ? null : (error ?? this.error),
     );
   }

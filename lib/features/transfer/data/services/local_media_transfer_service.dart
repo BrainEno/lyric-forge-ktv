@@ -47,7 +47,8 @@ class LocalMediaTransferService implements MediaTransferService {
       );
 
       try {
-        final reusable = await destination.exists() &&
+        final reusable =
+            await destination.exists() &&
             track.byteLength > 0 &&
             await destination.length() == track.byteLength;
 
@@ -73,8 +74,8 @@ class LocalMediaTransferService implements MediaTransferService {
                   direction: MediaTransferDirection.downloadFromDesktop,
                   status: MediaTransferItemStatus.transferring,
                   bytesTransferred: transferred,
-                  totalBytes: total ??
-                      (track.byteLength > 0 ? track.byteLength : null),
+                  totalBytes:
+                      total ?? (track.byteLength > 0 ? track.byteLength : null),
                   destinationPath: destination.path,
                 ),
               );
