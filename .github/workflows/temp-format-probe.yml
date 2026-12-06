@@ -27,6 +27,9 @@ jobs:
       - name: Set up Flutter
         uses: ./.github/actions/setup-flutter
 
+      - name: Resolve Flutter packages like the quality gate
+        run: flutter pub get --enforce-lockfile && git diff --exit-code -- pubspec.lock analysis_options.yaml
+
       - name: Reproduce the changed-file format check and post the diff
         shell: bash
         env:
