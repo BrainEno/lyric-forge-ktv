@@ -28,15 +28,17 @@ class AsrDownloadConnectionReport {
   bool get modelScopeAvailable =>
       modelScopeQwenAvailable && modelScopeAlignerAvailable;
 
-  bool get qwenAvailable =>
-      huggingFaceQwenAvailable || modelScopeQwenAvailable;
+  bool get qwenAvailable => huggingFaceQwenAvailable || modelScopeQwenAvailable;
 
   bool get alignerAvailable =>
       huggingFaceAlignerAvailable || modelScopeAlignerAvailable;
 
   bool get requiredModelsAvailable => qwenAvailable && alignerAvailable;
 
-  String _availableSources({required bool huggingFace, required bool modelScope}) {
+  String _availableSources({
+    required bool huggingFace,
+    required bool modelScope,
+  }) {
     final sources = <String>[
       if (huggingFace) 'Hugging Face',
       if (modelScope) 'ModelScope（清单与文件端点均通过）',

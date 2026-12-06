@@ -74,25 +74,25 @@ class KtvRecordingSession {
   }
 
   Map<String, dynamic> toJson() => {
-        'version': 1,
-        'id': id,
-        'projectId': projectId,
-        'startedAt': startedAt.toIso8601String(),
-        'completedAt': completedAt?.toIso8601String(),
-        'backingSource': backingSource.name,
-        'backingPath': backingPath,
-        'startPositionMs': startPosition.inMilliseconds,
-        'durationMs': duration.inMilliseconds,
-        'micStemPath': micStemPath,
-        'manifestPath': manifestPath,
-        'mixedOutputPath': mixedOutputPath,
-        'backingVolume': backingVolume,
-        'monitorMicGain': monitorMicGain,
-        'alignmentReliable': alignmentReliable,
-        'alignmentIssue': alignmentIssue,
-        'displayName': displayName,
-        'isFavorite': isFavorite,
-      };
+    'version': 1,
+    'id': id,
+    'projectId': projectId,
+    'startedAt': startedAt.toIso8601String(),
+    'completedAt': completedAt?.toIso8601String(),
+    'backingSource': backingSource.name,
+    'backingPath': backingPath,
+    'startPositionMs': startPosition.inMilliseconds,
+    'durationMs': duration.inMilliseconds,
+    'micStemPath': micStemPath,
+    'manifestPath': manifestPath,
+    'mixedOutputPath': mixedOutputPath,
+    'backingVolume': backingVolume,
+    'monitorMicGain': monitorMicGain,
+    'alignmentReliable': alignmentReliable,
+    'alignmentIssue': alignmentIssue,
+    'displayName': displayName,
+    'isFavorite': isFavorite,
+  };
 
   factory KtvRecordingSession.fromJson(Map<String, dynamic> json) {
     return KtvRecordingSession(
@@ -102,7 +102,9 @@ class KtvRecordingSession {
       completedAt: json['completedAt'] == null
           ? null
           : DateTime.parse(json['completedAt'] as String),
-      backingSource: AudioSourceType.values.byName(json['backingSource'] as String),
+      backingSource: AudioSourceType.values.byName(
+        json['backingSource'] as String,
+      ),
       backingPath: json['backingPath'] as String,
       startPosition: Duration(milliseconds: json['startPositionMs'] as int),
       duration: Duration(milliseconds: json['durationMs'] as int),
@@ -150,10 +152,10 @@ class KtvRecordingState {
       isRecording: isRecording ?? this.isRecording,
       isExporting: isExporting ?? this.isExporting,
       recordedDuration: recordedDuration ?? this.recordedDuration,
-      currentSession:
-          clearCurrentSession ? null : (currentSession ?? this.currentSession),
-      lastCompletedSession:
-          lastCompletedSession ?? this.lastCompletedSession,
+      currentSession: clearCurrentSession
+          ? null
+          : (currentSession ?? this.currentSession),
+      lastCompletedSession: lastCompletedSession ?? this.lastCompletedSession,
       error: clearError ? null : (error ?? this.error),
     );
   }

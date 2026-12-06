@@ -24,65 +24,91 @@ void main() {
 
     tearDown(() => fixture.close());
 
-    test('checks metadata and Range access for both selected model repositories', () async {
-      final report = await checker.testConnection(
-        qwenModelId: 'Qwen/Qwen3-ASR-0.6B',
-        alignerModelId: 'Qwen/Qwen3-ForcedAligner-0.6B',
-      );
+    test(
+      'checks metadata and Range access for both selected model repositories',
+      () async {
+        final report = await checker.testConnection(
+          qwenModelId: 'Qwen/Qwen3-ASR-0.6B',
+          alignerModelId: 'Qwen/Qwen3-ForcedAligner-0.6B',
+        );
 
-      expect(report.whisperAvailable, isTrue);
-      expect(report.huggingFaceQwenAvailable, isTrue);
-      expect(report.huggingFaceAlignerAvailable, isTrue);
-      expect(report.modelScopeQwenAvailable, isTrue);
-      expect(report.modelScopeAlignerAvailable, isTrue);
-      expect(report.requiredModelsAvailable, isTrue);
-      expect(fixture.headRequests, contains('Qwen/Qwen3-ASR-0.6B/model.safetensors'));
-      expect(fixture.headRequests, contains('Qwen/Qwen3-ForcedAligner-0.6B/model.safetensors'));
-      expect(fixture.manifestRequests, contains('Qwen/Qwen3-ASR-0.6B'));
-      expect(fixture.manifestRequests, contains('Qwen/Qwen3-ForcedAligner-0.6B'));
-      expect(fixture.rangeRequests, contains('/hf/Qwen/Qwen3-ASR-0.6B/resolve/main/model.safetensors'));
-      expect(fixture.rangeRequests, contains('/models/Qwen/Qwen3-ForcedAligner-0.6B/resolve/master/model.safetensors'));
-    });
-
-    test('does not call Hugging Face available when HEAD metadata is unavailable', () async {
-      fixture.failAlignerHead = true;
-
-      final report = await checker.testConnection();
-
-      expect(report.huggingFaceQwenAvailable, isTrue);
-      expect(report.huggingFaceAlignerAvailable, isFalse);
-      expect(report.modelScopeAlignerAvailable, isTrue);
-      expect(report.requiredModelsAvailable, isTrue);
-      expect(
-        report.diagnostics,
-        contains(
-          startsWith(
-            'ForcedAligner (Qwen/Qwen3-ForcedAligner-0.6B) (Hugging Face): HEAD 元数据检查失败',
+        expect(report.whisperAvailable, isTrue);
+        expect(report.huggingFaceQwenAvailable, isTrue);
+        expect(report.huggingFaceAlignerAvailable, isTrue);
+        expect(report.modelScopeQwenAvailable, isTrue);
+        expect(report.modelScopeAlignerAvailable, isTrue);
+        expect(report.requiredModelsAvailable, isTrue);
+        expect(
+          fixture.headRequests,
+          contains('Qwen/Qwen3-ASR-0.6B/model.safetensors'),
+        );
+        expect(
+          fixture.headRequests,
+          contains('Qwen/Qwen3-ForcedAligner-0.6B/model.safetensors'),
+        );
+        expect(fixture.manifestRequests, contains('Qwen/Qwen3-ASR-0.6B'));
+        expect(
+          fixture.manifestRequests,
+          contains('Qwen/Qwen3-ForcedAligner-0.6B'),
+        );
+        expect(
+          fixture.rangeRequests,
+          contains('/hf/Qwen/Qwen3-ASR-0.6B/resolve/main/model.safetensors'),
+        );
+        expect(
+          fixture.rangeRequests,
+          contains(
+            '/models/Qwen/Qwen3-ForcedAligner-0.6B/resolve/master/model.safetensors',
           ),
-        ),
-      );
-      expect(report.summary, contains('ForcedAligner 模型来源：ModelScope'));
-    });
+        );
+      },
+    );
 
-    test('fails when no source can prepare the required ForcedAligner', () async {
-      fixture.failAlignerHead = true;
-      fixture.omitAlignerFromModelScopeManifest = true;
+    test(
+      'does not call Hugging Face available when HEAD metadata is unavailable',
+      () async {
+        fixture.failAlignerHead = true;
 
-      await expectLater(
-        checker.testConnection(),
-        throwsA(
-          isA<HttpException>().having(
-            (error) => error.message,
-            'message',
-            allOf(
-              contains('ForcedAligner 模型'),
-              contains('ModelScope'),
-              contains('HEAD 元数据检查失败'),
+        final report = await checker.testConnection();
+
+        expect(report.huggingFaceQwenAvailable, isTrue);
+        expect(report.huggingFaceAlignerAvailable, isFalse);
+        expect(report.modelScopeAlignerAvailable, isTrue);
+        expect(report.requiredModelsAvailable, isTrue);
+        expect(
+          report.diagnostics,
+          contains(
+            startsWith(
+              'ForcedAligner (Qwen/Qwen3-ForcedAligner-0.6B) (Hugging Face): HEAD 元数据检查失败',
             ),
           ),
-        ),
-      );
-    });
+        );
+        expect(report.summary, contains('ForcedAligner 模型来源：ModelScope'));
+      },
+    );
+
+    test(
+      'fails when no source can prepare the required ForcedAligner',
+      () async {
+        fixture.failAlignerHead = true;
+        fixture.omitAlignerFromModelScopeManifest = true;
+
+        await expectLater(
+          checker.testConnection(),
+          throwsA(
+            isA<HttpException>().having(
+              (error) => error.message,
+              'message',
+              allOf(
+                contains('ForcedAligner 模型'),
+                contains('ModelScope'),
+                contains('HEAD 元数据检查失败'),
+              ),
+            ),
+          ),
+        );
+      },
+    );
   });
 }
 
@@ -107,14 +133,12 @@ class _Fixture {
   static Future<_Fixture> start() async =>
       _Fixture._(await HttpServer.bind(InternetAddress.loopbackIPv4, 0));
 
-  Uri get _baseUri => Uri(
-        scheme: 'http',
-        host: '127.0.0.1',
-        port: server.port,
-      );
+  Uri get _baseUri => Uri(scheme: 'http', host: '127.0.0.1', port: server.port);
 
-  AsrDownloadConnectionEndpoints get endpoints => AsrDownloadConnectionEndpoints(
-        whisperFileUri: () => _baseUri.replace(path: '/whisper/ggml-large-v3.bin'),
+  AsrDownloadConnectionEndpoints get endpoints =>
+      AsrDownloadConnectionEndpoints(
+        whisperFileUri: () =>
+            _baseUri.replace(path: '/whisper/ggml-large-v3.bin'),
         huggingFaceFileUri: (modelId, fileName) => _baseUri.replace(
           path: '/hf/$modelId/resolve/main/$fileName',
           queryParameters: const <String, String>{'download': 'true'},
@@ -126,9 +150,8 @@ class _Fixture {
             'Recursive': 'true',
           },
         ),
-        modelScopeFileUri: (modelId, fileName) => _baseUri.replace(
-          path: '/models/$modelId/resolve/master/$fileName',
-        ),
+        modelScopeFileUri: (modelId, fileName) =>
+            _baseUri.replace(path: '/models/$modelId/resolve/master/$fileName'),
       );
 
   Future<void> _handle(HttpRequest request) async {
@@ -178,7 +201,10 @@ class _Fixture {
       }
       request.response.headers.set('etag', '"$sha256"');
       request.response.headers.set('x-linked-size', payload.length.toString());
-      request.response.headers.set(HttpHeaders.contentLengthHeader, payload.length);
+      request.response.headers.set(
+        HttpHeaders.contentLengthHeader,
+        payload.length,
+      );
       await request.response.close();
       return;
     }
@@ -213,10 +239,12 @@ class _Fixture {
       });
     }
     request.response.headers.contentType = ContentType.json;
-    request.response.write(jsonEncode(<String, Object>{
-      'Success': true,
-      'Data': <String, Object>{'Files': files},
-    }));
+    request.response.write(
+      jsonEncode(<String, Object>{
+        'Success': true,
+        'Data': <String, Object>{'Files': files},
+      }),
+    );
     await request.response.close();
   }
 

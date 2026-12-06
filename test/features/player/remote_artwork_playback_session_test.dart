@@ -32,7 +32,19 @@ void main() {
           artworkRequests++;
           request.response.statusCode = HttpStatus.ok;
           request.response.headers.contentType = ContentType('image', 'png');
-          request.response.add(const <int>[137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+          request.response.add(const <int>[
+            137,
+            80,
+            78,
+            71,
+            13,
+            10,
+            26,
+            10,
+            1,
+            2,
+            3,
+          ]);
         } else {
           request.response.statusCode = HttpStatus.notFound;
         }
@@ -78,30 +90,47 @@ void main() {
     );
   }
 
-  test('remote artwork is cached and written back to the shared queue item', () async {
-    await session.setQueue(<PlaybackItem>[remoteItem()]);
+  test(
+    'remote artwork is cached and written back to the shared queue item',
+    () async {
+      await session.setQueue(<PlaybackItem>[remoteItem()]);
 
-    final hydrated = await _waitForHydratedArtwork(delegate);
-    final path = hydrated.artworkPath;
-    expect(path, isNotNull);
-    expect(await File(path!).exists(), isTrue);
-    expect(await File(path).readAsBytes(),
-        const <int>[137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
-    expect(hydrated.audioAsset.thumbnailPath, path);
-    expect(artworkRequests, 1);
-  });
+      final hydrated = await _waitForHydratedArtwork(delegate);
+      final path = hydrated.artworkPath;
+      expect(path, isNotNull);
+      expect(await File(path!).exists(), isTrue);
+      expect(await File(path).readAsBytes(), const <int>[
+        137,
+        80,
+        78,
+        71,
+        13,
+        10,
+        26,
+        10,
+        1,
+        2,
+        3,
+      ]);
+      expect(hydrated.audioAsset.thumbnailPath, path);
+      expect(artworkRequests, 1);
+    },
+  );
 
-  test('cached remote artwork is reused without another network request', () async {
-    await session.setQueue(<PlaybackItem>[remoteItem()]);
-    await _waitForHydratedArtwork(delegate);
-    expect(artworkRequests, 1);
+  test(
+    'cached remote artwork is reused without another network request',
+    () async {
+      await session.setQueue(<PlaybackItem>[remoteItem()]);
+      await _waitForHydratedArtwork(delegate);
+      expect(artworkRequests, 1);
 
-    await session.setQueue(<PlaybackItem>[remoteItem()]);
-    final hydratedAgain = await _waitForHydratedArtwork(delegate);
+      await session.setQueue(<PlaybackItem>[remoteItem()]);
+      final hydratedAgain = await _waitForHydratedArtwork(delegate);
 
-    expect(hydratedAgain.artworkPath, isNotNull);
-    expect(artworkRequests, 1);
-  });
+      expect(hydratedAgain.artworkPath, isNotNull);
+      expect(artworkRequests, 1);
+    },
+  );
 }
 
 Future<PlaybackItem> _waitForHydratedArtwork(
@@ -144,8 +173,9 @@ class _EmptyLibraryRepository implements LocalMediaLibraryRepository {
   ) async => const [];
 
   @override
-  Future<List<LocalMediaLibraryEntry>> refreshMetadata({bool force = false}) async =>
-      const [];
+  Future<List<LocalMediaLibraryEntry>> refreshMetadata({
+    bool force = false,
+  }) async => const [];
 
   @override
   Future<void> remove(String sourcePath) async {}
@@ -196,7 +226,9 @@ class _FakePlaybackSession implements PlaybackSessionService {
 
   @override
   Future<void> updateItem(PlaybackItem item) async {
-    final index = _state.queue.indexWhere((candidate) => candidate.id == item.id);
+    final index = _state.queue.indexWhere(
+      (candidate) => candidate.id == item.id,
+    );
     if (index < 0) return;
     final queue = List<PlaybackItem>.from(_state.queue)..[index] = item;
     _emit(_state.copyWith(queue: List<PlaybackItem>.unmodifiable(queue)));

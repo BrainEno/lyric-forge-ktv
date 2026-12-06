@@ -60,9 +60,12 @@ void main() {
       sourceIndices: result.lines.map((line) => line.draftIndex).toList(),
       protectedSourceIndices: protectedSourceIndices,
       audioDuration: audioDuration,
-      referenceIndices: result.lines.map((line) => line.referenceIndex).toList(),
+      referenceIndices: result.lines
+          .map((line) => line.referenceIndex)
+          .toList(),
     );
   }
+
   test('sanitizes headers and keeps reference indices and timing', () {
     final draft = doc([
       row('Keep your eyes on the road', 0, 3000, id: 'first'),
@@ -79,11 +82,7 @@ void main() {
       ], title: 'Roadhouse Blues'),
     );
 
-    expectInvariants(
-      result,
-      input: draft,
-      inputSnapshot: draftSnapshot,
-    );
+    expectInvariants(result, input: draft, inputSnapshot: draftSnapshot);
     expect(result.removedReferenceLines, hasLength(2));
     expect(result.lines.map((line) => line.referenceIndex), [2, 3]);
     expect(result.proposedDocument.lines.map((line) => line.text), [
@@ -98,50 +97,64 @@ void main() {
       result.proposedDocument.lines.first.endTime,
       const Duration(milliseconds: 2500),
     );
-    expect(result.lines.first.timingProvenance, LyricTimingProvenance.reference);
-    expect(result.proposedDocument.lines.last.startTime, const Duration(seconds: 3));
+    expect(
+      result.lines.first.timingProvenance,
+      LyricTimingProvenance.reference,
+    );
+    expect(
+      result.proposedDocument.lines.last.startTime,
+      const Duration(seconds: 3),
+    );
     expect(result.lines.last.timingProvenance, LyricTimingProvenance.mappedAsr);
   });
 
-  test('interpolates missing reference lines as amber and exposes unmatched ASR rows', () {
-    final draft = doc([
-      row('第一句歌词', 0, 2000),
-      row('unrelated recognition noise', 2000, 2500),
-      row('第三句歌词', 4000, 6000),
-    ]);
-    final draftSnapshot = snapshotLyricDocument(draft);
-    final result = pipeline.build(
-      draft: draft,
-      reference: input([
-        ref('第一句歌词'),
-        ref('第二句歌词'),
-        ref('第三句歌词'),
-      ]),
-      audioDuration: const Duration(seconds: 8),
-    );
+  test(
+    'interpolates missing reference lines as amber and exposes unmatched ASR rows',
+    () {
+      final draft = doc([
+        row('第一句歌词', 0, 2000),
+        row('unrelated recognition noise', 2000, 2500),
+        row('第三句歌词', 4000, 6000),
+      ]);
+      final draftSnapshot = snapshotLyricDocument(draft);
+      final result = pipeline.build(
+        draft: draft,
+        reference: input([ref('第一句歌词'), ref('第二句歌词'), ref('第三句歌词')]),
+        audioDuration: const Duration(seconds: 8),
+      );
 
-    expectInvariants(
-      result,
-      input: draft,
-      inputSnapshot: draftSnapshot,
-      audioDuration: const Duration(seconds: 8),
-    );
-    expect(result.proposedDocument.lines.map((line) => line.text), [
-      '第一句歌词',
-      '第二句歌词',
-      '第三句歌词',
-    ]);
-    expect(result.lines[1].verdict, ReferenceFirstVerdictLevel.amber);
-    expect(result.lines[1].timingProvenance, LyricTimingProvenance.autoRepaired);
-    expect(
-      result.lines[1].reasons,
-      contains(ReferenceFirstReason.interpolatedTiming),
-    );
-    expect(result.lines[1].line.startTime, const Duration(milliseconds: 2500));
-    expect(result.lines[1].line.endTime, const Duration(seconds: 4));
-    expect(result.droppedLines.single.draftIndex, 1);
-    expect(result.droppedLines.single.line.text, 'unrelated recognition noise');
-  });
+      expectInvariants(
+        result,
+        input: draft,
+        inputSnapshot: draftSnapshot,
+        audioDuration: const Duration(seconds: 8),
+      );
+      expect(result.proposedDocument.lines.map((line) => line.text), [
+        '第一句歌词',
+        '第二句歌词',
+        '第三句歌词',
+      ]);
+      expect(result.lines[1].verdict, ReferenceFirstVerdictLevel.amber);
+      expect(
+        result.lines[1].timingProvenance,
+        LyricTimingProvenance.autoRepaired,
+      );
+      expect(
+        result.lines[1].reasons,
+        contains(ReferenceFirstReason.interpolatedTiming),
+      );
+      expect(
+        result.lines[1].line.startTime,
+        const Duration(milliseconds: 2500),
+      );
+      expect(result.lines[1].line.endTime, const Duration(seconds: 4));
+      expect(result.droppedLines.single.draftIndex, 1);
+      expect(
+        result.droppedLines.single.line.text,
+        'unrelated recognition noise',
+      );
+    },
+  );
 
   test('does not change a protected line and keeps it locked', () {
     final protected = row('protected lyrics', 1200, 3700, id: 'keep-me');
@@ -167,72 +180,93 @@ void main() {
     expect(output.endTime, protected.endTime);
     expect(output.id, protected.id);
     expect(result.lines.first.verdict, ReferenceFirstVerdictLevel.locked);
-    expect(result.lines.first.reasons, contains(ReferenceFirstReason.protectedLine));
-  });
-
-  test('surfaces repaired timestamp conflicts as amber without mutating input', () {
-    final original = doc([
-      row('line one', 0, 3000),
-      row('line two', 3000, 5000),
-    ], metadata: {
-      'nested': {'items': ['must', 'stay', 'unchanged']},
-    });
-    final originalSnapshot = snapshotLyricDocument(original);
-    final result = pipeline.build(
-      draft: original,
-      reference: input([
-        ref('line one', start: 0, end: 3000),
-        ref('line two', start: 2000, end: 4000),
-      ]),
-      audioDuration: const Duration(seconds: 8),
-    );
-
-    expectInvariants(
-      result,
-      input: original,
-      inputSnapshot: originalSnapshot,
-      audioDuration: const Duration(seconds: 8),
-    );
-    expect(original.lines.first.endTime, const Duration(seconds: 3));
-    expect(result.proposedDocument.lines.first.endTime, const Duration(seconds: 2));
-    expect(result.proposedDocument.lines[1].startTime, const Duration(seconds: 2));
-    expect(result.lines.first.verdict, ReferenceFirstVerdictLevel.amber);
-    expect(result.lines.first.reasons, contains(ReferenceFirstReason.timelineAdjusted));
     expect(
-      result.proposedDocument.lines.last.endTime,
-      lessThanOrEqualTo(const Duration(seconds: 8)),
+      result.lines.first.reasons,
+      contains(ReferenceFirstReason.protectedLine),
     );
   });
 
-  test('keeps repeated chorus rows distinct when their intervals do not overlap', () {
-    final draft = doc([
-      row('同一段副歌', 0, 1000, id: 'chorus-a'),
-      row('同一段副歌', 1500, 2500, id: 'chorus-b'),
-    ]);
-    final inputSnapshot = snapshotLyricDocument(draft);
-    final result = pipeline.build(
-      draft: draft,
-      reference: input([ref('同一段副歌'), ref('同一段副歌')]),
-      protectedDraftIndices: const {0},
-      audioDuration: const Duration(seconds: 4),
-    );
+  test(
+    'surfaces repaired timestamp conflicts as amber without mutating input',
+    () {
+      final original = doc(
+        [row('line one', 0, 3000), row('line two', 3000, 5000)],
+        metadata: {
+          'nested': {
+            'items': ['must', 'stay', 'unchanged'],
+          },
+        },
+      );
+      final originalSnapshot = snapshotLyricDocument(original);
+      final result = pipeline.build(
+        draft: original,
+        reference: input([
+          ref('line one', start: 0, end: 3000),
+          ref('line two', start: 2000, end: 4000),
+        ]),
+        audioDuration: const Duration(seconds: 8),
+      );
 
-    expectInvariants(
-      result,
-      input: draft,
-      inputSnapshot: inputSnapshot,
-      protectedSourceIndices: const {0},
-      audioDuration: const Duration(seconds: 4),
-    );
-    expect(result.lines.map((line) => line.referenceIndex), [0, 1]);
-    expect(result.proposedDocument.lines.map((line) => line.text), [
-      '同一段副歌',
-      '同一段副歌',
-    ]);
-    expect(result.proposedDocument.lines[0].endTime, lessThanOrEqualTo(
-      result.proposedDocument.lines[1].startTime,
-    ));
-  });
+      expectInvariants(
+        result,
+        input: original,
+        inputSnapshot: originalSnapshot,
+        audioDuration: const Duration(seconds: 8),
+      );
+      expect(original.lines.first.endTime, const Duration(seconds: 3));
+      expect(
+        result.proposedDocument.lines.first.endTime,
+        const Duration(seconds: 2),
+      );
+      expect(
+        result.proposedDocument.lines[1].startTime,
+        const Duration(seconds: 2),
+      );
+      expect(result.lines.first.verdict, ReferenceFirstVerdictLevel.amber);
+      expect(
+        result.lines.first.reasons,
+        contains(ReferenceFirstReason.timelineAdjusted),
+      );
+      expect(
+        result.proposedDocument.lines.last.endTime,
+        lessThanOrEqualTo(const Duration(seconds: 8)),
+      );
+    },
+  );
+
+  test(
+    'keeps repeated chorus rows distinct when their intervals do not overlap',
+    () {
+      final draft = doc([
+        row('同一段副歌', 0, 1000, id: 'chorus-a'),
+        row('同一段副歌', 1500, 2500, id: 'chorus-b'),
+      ]);
+      final inputSnapshot = snapshotLyricDocument(draft);
+      final result = pipeline.build(
+        draft: draft,
+        reference: input([ref('同一段副歌'), ref('同一段副歌')]),
+        protectedDraftIndices: const {0},
+        audioDuration: const Duration(seconds: 4),
+      );
+
+      expectInvariants(
+        result,
+        input: draft,
+        inputSnapshot: inputSnapshot,
+        protectedSourceIndices: const {0},
+        audioDuration: const Duration(seconds: 4),
+      );
+      expect(result.lines.map((line) => line.referenceIndex), [0, 1]);
+      expect(result.proposedDocument.lines.map((line) => line.text), [
+        '同一段副歌',
+        '同一段副歌',
+      ]);
+      expect(
+        result.proposedDocument.lines[0].endTime,
+        lessThanOrEqualTo(result.proposedDocument.lines[1].startTime),
+      );
+    },
+  );
 
   test('rejects reference text that sanitizes to no usable lyrics', () {
     expect(

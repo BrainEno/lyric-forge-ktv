@@ -3,21 +3,13 @@ import 'package:lyric_forge_ktv/features/player/domain/services/playback_session
 import 'package:lyric_forge_ktv/features/player/presentation/widgets/playback_queue_playlist_action.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/audio_asset.dart';
 
-PlaybackItem item(
-  String id,
-  String path, {
-  String? projectId,
-  Uri? streamUri,
-}) {
+PlaybackItem item(String id, String path, {String? projectId, Uri? streamUri}) {
   return PlaybackItem(
     id: id,
     title: id,
     projectId: projectId,
     streamUri: streamUri,
-    audioAsset: AudioAsset(
-      originalPath: path,
-      format: 'mp3',
-    ),
+    audioAsset: AudioAsset(originalPath: path, format: 'mp3'),
   );
 }
 
@@ -32,10 +24,11 @@ void main() {
       currentIndex: 1,
     );
 
-    expect(
-      localQueuePlaylistPaths(state),
-      [r'D:\Music\a.mp3', r'D:\Music\b.mp3', r'D:\Music\c.mp3'],
-    );
+    expect(localQueuePlaylistPaths(state), [
+      r'D:\Music\a.mp3',
+      r'D:\Music\b.mp3',
+      r'D:\Music\c.mp3',
+    ]);
   });
 
   test('remote streams, projects, blank paths and duplicates are skipped', () {

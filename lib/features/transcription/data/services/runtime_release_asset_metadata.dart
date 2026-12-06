@@ -46,7 +46,9 @@ class RuntimeReleaseAssetMetadata {
     }
     final downloadUri = Uri.tryParse(rawUrl);
     if (downloadUri == null || downloadUri.scheme != 'https') {
-      throw FormatException('release asset download URL is not HTTPS: $assetName');
+      throw FormatException(
+        'release asset download URL is not HTTPS: $assetName',
+      );
     }
     if (size is! int || size <= 0) {
       throw FormatException('release asset has invalid size: $assetName');
@@ -57,7 +59,9 @@ class RuntimeReleaseAssetMetadata {
 
     final sha256 = digest.substring('sha256:'.length).toLowerCase();
     if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256)) {
-      throw FormatException('release asset has invalid SHA-256 digest: $assetName');
+      throw FormatException(
+        'release asset has invalid SHA-256 digest: $assetName',
+      );
     }
 
     return RuntimeReleaseAssetMetadata(

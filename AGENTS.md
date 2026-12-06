@@ -50,7 +50,7 @@ Before finishing, state the plan and intended files; implement; run validation; 
 - If UI behavior changes, include a manual verification checklist. For responsive changes, use the viewport matrix above.
 - If checks cannot run, state exactly what was not run, why, and remaining risks.
 - A task is committable only when scope is implemented, unrelated files are untouched without reason, no new analyzer errors are introduced, relevant tests pass, and the log entry is written.
-- Estimate task size first. Split if expected changes exceed ~300 lines, more than 8 files, multiple independent goals, or a cross-layer pipeline/UI/data change. A single thread should usually complete one committable sub-task; execute only phase 1 unless asked to continue.
+- Estimate task size first. Split if expected changes exceed ~300 lines, multiple independent goals, or a cross-layer pipeline/UI/data change. A single thread should usually complete one committable sub-task; execute only phase 1 unless asked to continue.
 - Use the lowest reasoning effort that can reliably complete the task: low for small local fixes, medium for ordinary multi-file work, high for difficult cross-layer/debugging, and avoid xhigh unless genuinely needed.
 - Use `context7` when framework/library documentation search is needed.
 

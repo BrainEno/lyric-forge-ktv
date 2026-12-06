@@ -8,16 +8,14 @@ class RuntimeExecutableHealth {
   final bool healthy;
   final String detail;
 
-  const RuntimeExecutableHealth({
-    required this.healthy,
-    required this.detail,
-  });
+  const RuntimeExecutableHealth({required this.healthy, required this.detail});
 }
 
-typedef RuntimeHealthProbe = Future<RuntimeExecutableHealth> Function(
-  String executable,
-  AsrRuntimeComponent component,
-);
+typedef RuntimeHealthProbe =
+    Future<RuntimeExecutableHealth> Function(
+      String executable,
+      AsrRuntimeComponent component,
+    );
 
 abstract class AsrRuntimeHealthChecker {
   Future<AsrRuntimeStatus> verify(AsrRuntimeStatus status);
@@ -43,10 +41,8 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
   String? _loadedRoot;
   bool _cacheDirty = false;
 
-  LocalAsrRuntimeHealthChecker({
-    this.probe,
-    DateTime Function()? now,
-  }) : now = now ?? DateTime.now;
+  LocalAsrRuntimeHealthChecker({this.probe, DateTime Function()? now})
+    : now = now ?? DateTime.now;
 
   @override
   Future<AsrRuntimeStatus> verify(AsrRuntimeStatus status) async {
@@ -104,8 +100,8 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
       if (path == null || !_isInside(path, root)) continue;
 
       final target = switch (component.component) {
-        AsrRuntimeComponent.qwenRuntime ||
-        AsrRuntimeComponent.whisperRuntime => Directory(_join(root, ['bundle'])),
+        AsrRuntimeComponent.qwenRuntime || AsrRuntimeComponent.whisperRuntime =>
+          Directory(_join(root, ['bundle'])),
         AsrRuntimeComponent.ffmpeg => Directory(_join(root, ['ffmpeg'])),
         _ => null,
       };
@@ -171,11 +167,7 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
     String executable,
     String managedRoot,
   ) async {
-    final fingerprint = await _fingerprint(
-      component,
-      executable,
-      managedRoot,
-    );
+    final fingerprint = await _fingerprint(component, executable, managedRoot);
     final key = '${component.name}|$executable';
     final cached = _cache[key];
     if (cached != null &&
@@ -210,8 +202,8 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
   ) async {
     final arguments = switch (component) {
       AsrRuntimeComponent.ffmpeg => const ['-version'],
-      AsrRuntimeComponent.whisperRuntime || AsrRuntimeComponent.qwenRuntime =>
-        const ['--help'],
+      AsrRuntimeComponent.whisperRuntime ||
+      AsrRuntimeComponent.qwenRuntime => const ['--help'],
       _ => const <String>[],
     };
 
@@ -230,16 +222,10 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
       final stdoutText = await stdoutFuture;
       final stderrText = await stderrFuture;
       if (exitCode == 0) {
-        return const RuntimeExecutableHealth(
-          healthy: true,
-          detail: '启动自检通过',
-        );
+        return const RuntimeExecutableHealth(healthy: true, detail: '启动自检通过');
       }
       if (exitCode == -999) {
-        return const RuntimeExecutableHealth(
-          healthy: false,
-          detail: '启动自检超时',
-        );
+        return const RuntimeExecutableHealth(healthy: false, detail: '启动自检超时');
       }
       return RuntimeExecutableHealth(
         healthy: false,
@@ -353,7 +339,10 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
 
   String _basename(String path) {
     final normalized = path.replaceAll('\\', '/');
-    final parts = normalized.split('/').where((part) => part.isNotEmpty).toList();
+    final parts = normalized
+        .split('/')
+        .where((part) => part.isNotEmpty)
+        .toList();
     return parts.isEmpty ? path : parts.last;
   }
 
@@ -413,10 +402,7 @@ class LocalAsrRuntimeHealthChecker implements AsrRuntimeHealthChecker {
         };
       }
       await file.writeAsString(
-        jsonEncode({
-          'schemaVersion': _schemaVersion,
-          'entries': entries,
-        }),
+        jsonEncode({'schemaVersion': _schemaVersion, 'entries': entries}),
         flush: true,
       );
       _cacheDirty = false;

@@ -45,41 +45,47 @@ void main() {
     expect(restored.alignmentReliable, isTrue);
   });
 
-  test('FFmpeg mix plan trims backing from take start and mixes raw voice stem', () {
-    final args = buildKtvMixFfmpegArguments(
-      _session(),
-      outputPath: '/tmp/mix.wav',
-      voiceVolume: 1.2,
-      backingVolume: 0.65,
-    );
+  test(
+    'FFmpeg mix plan trims backing from take start and mixes raw voice stem',
+    () {
+      final args = buildKtvMixFfmpegArguments(
+        _session(),
+        outputPath: '/tmp/mix.wav',
+        voiceVolume: 1.2,
+        backingVolume: 0.65,
+      );
 
-    expect(args, containsAllInOrder(<String>[
-      '-i',
-      '/music/instrumental.wav',
-      '-i',
-      '/takes/voice.wav',
-      '-filter_complex',
-    ]));
-    final filter = args[args.indexOf('-filter_complex') + 1];
-    expect(filter, contains('atrim=start=12.345000:duration=5.432000'));
-    expect(filter, contains('volume=0.6500[b]'));
-    expect(filter, contains('volume=1.2000[v]'));
-    expect(filter, contains('amix=inputs=2:duration=shortest'));
-    expect(args.last, '/tmp/mix.wav');
-  });
+      expect(
+        args,
+        containsAllInOrder(<String>[
+          '-i',
+          '/music/instrumental.wav',
+          '-i',
+          '/takes/voice.wav',
+          '-filter_complex',
+        ]),
+      );
+      final filter = args[args.indexOf('-filter_complex') + 1];
+      expect(filter, contains('atrim=start=12.345000:duration=5.432000'));
+      expect(filter, contains('volume=0.6500[b]'));
+      expect(filter, contains('volume=1.2000[v]'));
+      expect(filter, contains('amix=inputs=2:duration=shortest'));
+      expect(args.last, '/tmp/mix.wav');
+    },
+  );
 }
 
 KtvRecordingSession _session() => KtvRecordingSession(
-      id: 'take-1',
-      projectId: 'project-1',
-      startedAt: DateTime.utc(2026, 10, 9, 4, 0),
-      completedAt: DateTime.utc(2026, 10, 9, 4, 1),
-      backingSource: AudioSourceType.instrumental,
-      backingPath: '/music/instrumental.wav',
-      startPosition: const Duration(milliseconds: 12345),
-      duration: const Duration(milliseconds: 5432),
-      micStemPath: '/takes/voice.wav',
-      manifestPath: '/takes/session.json',
-      backingVolume: 0.7,
-      monitorMicGain: 1.25,
-    );
+  id: 'take-1',
+  projectId: 'project-1',
+  startedAt: DateTime.utc(2026, 10, 9, 4, 0),
+  completedAt: DateTime.utc(2026, 10, 9, 4, 1),
+  backingSource: AudioSourceType.instrumental,
+  backingPath: '/music/instrumental.wav',
+  startPosition: const Duration(milliseconds: 12345),
+  duration: const Duration(milliseconds: 5432),
+  micStemPath: '/takes/voice.wav',
+  manifestPath: '/takes/session.json',
+  backingVolume: 0.7,
+  monitorMicGain: 1.25,
+);

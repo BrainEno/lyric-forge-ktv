@@ -28,102 +28,123 @@ void main() {
     );
   });
 
-  test('blocks a fresh RTX highest-quality install when free space is low',
-      () async {
-    final root = await Directory.systemTemp.createTemp('lyricforge-storage-low-');
-    addTearDown(() => root.delete(recursive: true));
-    final service = LocalAsrStoragePreflightService(
-      profileResolver: _FakeProfileResolver(
-        TranscriptionProfilePreference.rtx5080HighQuality,
-      ),
-      managedRootResolver: () async => root,
-      freeSpaceReader: (_) async => 2 * gib,
-    );
-
-    final result = await service.inspect(_highestQualityConfig());
-
-    expect(result.state, AsrStoragePreflightState.insufficient);
-    expect(result.canInstall, isFalse);
-    expect(result.estimatedInstalledBytes, 11 * gib);
-    expect(result.requiredAdditionalBytes, greaterThan(2 * gib));
-    expect(result.shortfallBytes, greaterThan(0));
-  });
-
-  test('existing target .part bytes reduce additional space requirement',
-      () async {
-    final root = await Directory.systemTemp.createTemp('lyricforge-storage-part-');
-    addTearDown(() => root.delete(recursive: true));
-    final service = LocalAsrStoragePreflightService(
-      profileResolver: _FakeProfileResolver(
-        TranscriptionProfilePreference.rtx5080HighQuality,
-      ),
-      managedRootResolver: () async => root,
-      freeSpaceReader: (_) async => 30 * gib,
-    );
-
-    final before = await service.inspect(_highestQualityConfig());
-    final downloads = Directory('${root.path}${Platform.pathSeparator}downloads');
-    await downloads.create(recursive: true);
-    final part = File('${downloads.path}${Platform.pathSeparator}model.bin.part');
-    await part.writeAsBytes(List<int>.filled(4 * 1024 * 1024, 0));
-    final after = await service.inspect(_highestQualityConfig());
-
-    expect(after.existingRelevantBytes, before.existingRelevantBytes + 4 * 1024 * 1024);
-    expect(
-      after.requiredAdditionalBytes,
-      before.requiredAdditionalBytes - 4 * 1024 * 1024,
-    );
-  });
-
-  test('custom profile is never blocked by managed-root free-space budget',
-      () async {
-    final root = await Directory.systemTemp.createTemp('lyricforge-storage-custom-');
-    addTearDown(() => root.delete(recursive: true));
-    final service = LocalAsrStoragePreflightService(
-      profileResolver: _FakeProfileResolver(
-        TranscriptionProfilePreference.custom,
-      ),
-      managedRootResolver: () async => root,
-      freeSpaceReader: (_) async => 0,
-    );
-
-    final result = await service.inspect(
-      _highestQualityConfig().copyWith(
-        profilePreference: TranscriptionProfilePreference.custom,
-      ),
-    );
-
-    expect(result.state, AsrStoragePreflightState.notApplicable);
-    expect(result.canInstall, isTrue);
-    expect(result.requiredAdditionalBytes, 0);
-  });
-
-  test('runtime guard refuses install before delegate starts when storage is low',
-      () async {
-    final delegate = _FakeRuntimeManager();
-    final manager = StoragePreflightAsrRuntimeManager(
-      delegate: delegate,
-      storagePreflightService: _FakeStoragePreflightService(
-        _storageResult(
-          state: AsrStoragePreflightState.insufficient,
-          availableBytes: 2 * gib,
-          requiredBytes: 8 * gib,
+  test(
+    'blocks a fresh RTX highest-quality install when free space is low',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'lyricforge-storage-low-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final service = LocalAsrStoragePreflightService(
+        profileResolver: _FakeProfileResolver(
+          TranscriptionProfilePreference.rtx5080HighQuality,
         ),
-      ),
-    );
+        managedRootResolver: () async => root,
+        freeSpaceReader: (_) async => 2 * gib,
+      );
 
-    await expectLater(
-      manager.installRecommended(_highestQualityConfig()),
-      throwsA(
-        isA<TranscriptionException>().having(
-          (error) => error.message,
-          'message',
-          contains('磁盘空间不足'),
+      final result = await service.inspect(_highestQualityConfig());
+
+      expect(result.state, AsrStoragePreflightState.insufficient);
+      expect(result.canInstall, isFalse);
+      expect(result.estimatedInstalledBytes, 11 * gib);
+      expect(result.requiredAdditionalBytes, greaterThan(2 * gib));
+      expect(result.shortfallBytes, greaterThan(0));
+    },
+  );
+
+  test(
+    'existing target .part bytes reduce additional space requirement',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'lyricforge-storage-part-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final service = LocalAsrStoragePreflightService(
+        profileResolver: _FakeProfileResolver(
+          TranscriptionProfilePreference.rtx5080HighQuality,
         ),
-      ),
-    );
-    expect(delegate.installCalls, 0);
-  });
+        managedRootResolver: () async => root,
+        freeSpaceReader: (_) async => 30 * gib,
+      );
+
+      final before = await service.inspect(_highestQualityConfig());
+      final downloads = Directory(
+        '${root.path}${Platform.pathSeparator}downloads',
+      );
+      await downloads.create(recursive: true);
+      final part = File(
+        '${downloads.path}${Platform.pathSeparator}model.bin.part',
+      );
+      await part.writeAsBytes(List<int>.filled(4 * 1024 * 1024, 0));
+      final after = await service.inspect(_highestQualityConfig());
+
+      expect(
+        after.existingRelevantBytes,
+        before.existingRelevantBytes + 4 * 1024 * 1024,
+      );
+      expect(
+        after.requiredAdditionalBytes,
+        before.requiredAdditionalBytes - 4 * 1024 * 1024,
+      );
+    },
+  );
+
+  test(
+    'custom profile is never blocked by managed-root free-space budget',
+    () async {
+      final root = await Directory.systemTemp.createTemp(
+        'lyricforge-storage-custom-',
+      );
+      addTearDown(() => root.delete(recursive: true));
+      final service = LocalAsrStoragePreflightService(
+        profileResolver: _FakeProfileResolver(
+          TranscriptionProfilePreference.custom,
+        ),
+        managedRootResolver: () async => root,
+        freeSpaceReader: (_) async => 0,
+      );
+
+      final result = await service.inspect(
+        _highestQualityConfig().copyWith(
+          profilePreference: TranscriptionProfilePreference.custom,
+        ),
+      );
+
+      expect(result.state, AsrStoragePreflightState.notApplicable);
+      expect(result.canInstall, isTrue);
+      expect(result.requiredAdditionalBytes, 0);
+    },
+  );
+
+  test(
+    'runtime guard refuses install before delegate starts when storage is low',
+    () async {
+      final delegate = _FakeRuntimeManager();
+      final manager = StoragePreflightAsrRuntimeManager(
+        delegate: delegate,
+        storagePreflightService: _FakeStoragePreflightService(
+          _storageResult(
+            state: AsrStoragePreflightState.insufficient,
+            availableBytes: 2 * gib,
+            requiredBytes: 8 * gib,
+          ),
+        ),
+      );
+
+      await expectLater(
+        manager.installRecommended(_highestQualityConfig()),
+        throwsA(
+          isA<TranscriptionException>().having(
+            (error) => error.message,
+            'message',
+            contains('磁盘空间不足'),
+          ),
+        ),
+      );
+      expect(delegate.installCalls, 0);
+    },
+  );
 
   test('runtime guard delegates when free space is sufficient', () async {
     final delegate = _FakeRuntimeManager();
@@ -187,7 +208,9 @@ class _FakeProfileResolver implements TranscriptionProfileResolver {
       );
 
   @override
-  Future<ResolvedTranscriptionProfile> resolve(TranscriptionConfig config) async {
+  Future<ResolvedTranscriptionProfile> resolve(
+    TranscriptionConfig config,
+  ) async {
     return ResolvedTranscriptionProfile(
       profile: profile,
       label: profile.name,
@@ -229,13 +252,16 @@ class _FakeRuntimeManager implements AsrRuntimeManager {
   }
 
   @override
-  Future<TranscriptionConfig> installRecommended(TranscriptionConfig config) async {
+  Future<TranscriptionConfig> installRecommended(
+    TranscriptionConfig config,
+  ) async {
     installCalls += 1;
     return config;
   }
 
   @override
-  Future<TranscriptionConfig> repair(TranscriptionConfig config) async => config;
+  Future<TranscriptionConfig> repair(TranscriptionConfig config) async =>
+      config;
 
   @override
   Future<void> cancel() async {}

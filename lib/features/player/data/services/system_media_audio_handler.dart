@@ -26,11 +26,9 @@ class LyricForgeSystemMediaHandler extends BaseAudioHandler {
   String? _lastMediaId;
   Duration? _lastPublishedDuration;
 
-  LyricForgeSystemMediaHandler({
-    required this.session,
-    required this.audio,
-  })  : _sessionState = session.currentState,
-        _audioState = audio.currentState {
+  LyricForgeSystemMediaHandler({required this.session, required this.audio})
+    : _sessionState = session.currentState,
+      _audioState = audio.currentState {
     _publishSession(_sessionState);
     _publishPlayback(_audioState);
 
@@ -160,10 +158,7 @@ class LyricForgeSystemMediaHandler extends BaseAudioHandler {
     return remote;
   }
 
-  MediaItem _toMediaItem(
-    PlaybackItem item, {
-    Duration? duration,
-  }) {
+  MediaItem _toMediaItem(PlaybackItem item, {Duration? duration}) {
     final rawAlbum = item.audioAsset.metadata['album'];
     final album = rawAlbum is String && rawAlbum.trim().isNotEmpty
         ? rawAlbum.trim()
@@ -187,7 +182,8 @@ class LyricForgeSystemMediaHandler extends BaseAudioHandler {
   }
 
   Duration? _durationFor(PlaybackItem item) {
-    if (_sessionState.currentItem?.id == item.id && _audioState.duration != null) {
+    if (_sessionState.currentItem?.id == item.id &&
+        _audioState.duration != null) {
       return _audioState.duration;
     }
     return item.audioAsset.duration;
@@ -257,19 +253,19 @@ class LyricForgeSystemMediaHandler extends BaseAudioHandler {
 
   @override
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) {
-    return session.setRepeatMode(
-      switch (repeatMode) {
-        AudioServiceRepeatMode.one => PlaybackRepeatMode.one,
-        AudioServiceRepeatMode.all => PlaybackRepeatMode.all,
-        AudioServiceRepeatMode.none || AudioServiceRepeatMode.group =>
-          PlaybackRepeatMode.off,
-      },
-    );
+    return session.setRepeatMode(switch (repeatMode) {
+      AudioServiceRepeatMode.one => PlaybackRepeatMode.one,
+      AudioServiceRepeatMode.all => PlaybackRepeatMode.all,
+      AudioServiceRepeatMode.none ||
+      AudioServiceRepeatMode.group => PlaybackRepeatMode.off,
+    });
   }
 
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) {
-    return session.setShuffleEnabled(shuffleMode != AudioServiceShuffleMode.none);
+    return session.setShuffleEnabled(
+      shuffleMode != AudioServiceShuffleMode.none,
+    );
   }
 
   Future<void> disposeBridge() async {

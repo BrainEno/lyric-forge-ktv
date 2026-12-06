@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyric_forge_ktv/features/player/data/services/system_media_audio_handler.dart';
-import 'package:lyric_forge_ktv/features/player/domain/models/playback_state.dart' as app;
+import 'package:lyric_forge_ktv/features/player/domain/models/playback_state.dart'
+    as app;
 import 'package:lyric_forge_ktv/features/player/domain/services/audio_player_service.dart';
 import 'package:lyric_forge_ktv/features/player/domain/services/playback_session_service.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/audio_asset.dart';
@@ -65,21 +66,28 @@ void main() {
     audio.emit(audio.currentState.copyWith(isPlaying: true));
     await Future<void>.delayed(Duration.zero);
     await handler.play();
-    expect(session.toggleCalls, 1, reason: 'play must not toggle an already playing session');
+    expect(
+      session.toggleCalls,
+      1,
+      reason: 'play must not toggle an already playing session',
+    );
 
     await handler.pause();
     expect(session.toggleCalls, 2);
   });
 
-  test('headset next/previous and seek route through playback session', () async {
-    await handler.skipToNext();
-    await handler.skipToPrevious();
-    await handler.seek(const Duration(seconds: 45));
+  test(
+    'headset next/previous and seek route through playback session',
+    () async {
+      await handler.skipToNext();
+      await handler.skipToPrevious();
+      await handler.seek(const Duration(seconds: 45));
 
-    expect(session.nextCalls, 1);
-    expect(session.previousCalls, 1);
-    expect(session.lastSeek, const Duration(seconds: 45));
-  });
+      expect(session.nextCalls, 1);
+      expect(session.previousCalls, 1);
+      expect(session.lastSeek, const Duration(seconds: 45));
+    },
+  );
 
   test('repeat and shuffle controls remain one shared state', () async {
     await handler.setRepeatMode(AudioServiceRepeatMode.one);
@@ -97,23 +105,32 @@ void main() {
     await Future<void>.delayed(Duration.zero);
 
     expect(handler.playbackState.value.repeatMode, AudioServiceRepeatMode.all);
-    expect(handler.playbackState.value.shuffleMode, AudioServiceShuffleMode.all);
+    expect(
+      handler.playbackState.value.shuffleMode,
+      AudioServiceShuffleMode.all,
+    );
   });
 
-  test('session item change updates lock-screen media item and queue index', () async {
-    session.emit(session.currentState.copyWith(currentIndex: 1));
-    await Future<void>.delayed(Duration.zero);
+  test(
+    'session item change updates lock-screen media item and queue index',
+    () async {
+      session.emit(session.currentState.copyWith(currentIndex: 1));
+      await Future<void>.delayed(Duration.zero);
 
-    expect(handler.mediaItem.value?.id, 'two');
-    expect(handler.mediaItem.value?.title, 'Second');
-    expect(handler.playbackState.value.queueIndex, 1);
-  });
+      expect(handler.mediaItem.value?.id, 'two');
+      expect(handler.mediaItem.value?.title, 'Second');
+      expect(handler.playbackState.value.queueIndex, 1);
+    },
+  );
 
-  test('stop clears the shared queue rather than creating a second stop state', () async {
-    await handler.stop();
-    expect(session.clearQueueCalls, 1);
-    expect(session.lastClearKeepCurrent, isFalse);
-  });
+  test(
+    'stop clears the shared queue rather than creating a second stop state',
+    () async {
+      await handler.stop();
+      expect(session.clearQueueCalls, 1);
+      expect(session.lastClearKeepCurrent, isFalse);
+    },
+  );
 }
 
 PlaybackItem _item(

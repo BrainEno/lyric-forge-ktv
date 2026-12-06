@@ -5,19 +5,9 @@ import 'package:flutter/material.dart';
 ///
 /// The first three ranges follow common adaptive-layout practice, while large
 /// and extraLarge split desktop widths so controls do not scale indefinitely.
-enum AppWidthClass {
-  compact,
-  medium,
-  expanded,
-  large,
-  extraLarge,
-}
+enum AppWidthClass { compact, medium, expanded, large, extraLarge }
 
-enum AppHeightClass {
-  short,
-  regular,
-  tall,
-}
+enum AppHeightClass { short, regular, tall }
 
 abstract class AppBreakpoints {
   static const double compactMax = 599;
@@ -94,10 +84,18 @@ class AppLayoutSpec {
     }
   }
 
-  double get sectionGap => isCompact ? 16 : isMedium ? 20 : 24;
+  double get sectionGap => isCompact
+      ? 16
+      : isMedium
+      ? 20
+      : 24;
 
   /// Prevents text/cards becoming excessively wide on large desktop monitors.
-  double get contentMaxWidth => isExtraLarge ? 1480 : isLarge ? 1360 : 1200;
+  double get contentMaxWidth => isExtraLarge
+      ? 1480
+      : isLarge
+      ? 1360
+      : 1200;
 
   double get playerContentMaxWidth => isExtraLarge ? 1440 : 1280;
 
@@ -122,11 +120,7 @@ class AppLayoutSpec {
     return 340;
   }
 
-  int gridColumns({
-    double minTileWidth = 190,
-    int min = 2,
-    int max = 7,
-  }) {
+  int gridColumns({double minTileWidth = 190, int min = 2, int max = 7}) {
     final usable = (width - pageGutter * 2).clamp(0, double.infinity);
     final calculated = (usable / minTileWidth).floor();
     return calculated.clamp(min, max).toInt();
@@ -144,7 +138,8 @@ abstract class AppResponsive {
 
   static AppHeightClass heightClassFor(double height) {
     if (height <= AppBreakpoints.shortHeightMax) return AppHeightClass.short;
-    if (height <= AppBreakpoints.regularHeightMax) return AppHeightClass.regular;
+    if (height <= AppBreakpoints.regularHeightMax)
+      return AppHeightClass.regular;
     return AppHeightClass.tall;
   }
 
@@ -155,10 +150,7 @@ abstract class AppResponsive {
         defaultTargetPlatform == TargetPlatform.linux;
   }
 
-  static AppLayoutSpec fromSize(
-    Size size, {
-    bool? desktopPlatform,
-  }) {
+  static AppLayoutSpec fromSize(Size size, {bool? desktopPlatform}) {
     return AppLayoutSpec(
       width: size.width,
       height: size.height,

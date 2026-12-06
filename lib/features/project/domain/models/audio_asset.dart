@@ -93,10 +93,10 @@ enum AudioSourceType {
 extension AudioAssetExtensions on AudioAsset {
   /// 获取指定音源的路径
   String? getPathForSource(AudioSourceType source) => switch (source) {
-        AudioSourceType.original => originalPath,
-        AudioSourceType.instrumental => instrumentalPath,
-        AudioSourceType.vocals => vocalPath,
-      };
+    AudioSourceType.original => originalPath,
+    AudioSourceType.instrumental => instrumentalPath,
+    AudioSourceType.vocals => vocalPath,
+  };
 
   /// 检查音源是否可用
   bool hasSource(AudioSourceType source) => getPathForSource(source) != null;

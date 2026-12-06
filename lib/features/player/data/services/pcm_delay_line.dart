@@ -9,13 +9,13 @@ class PcmDelayLine {
     this.sampleRate = 48000,
     double gain = 1.0,
     Duration delay = Duration.zero,
-  })  : _gain = gain,
-        _delay = delay,
-        _buffer = List<double>.filled(
-          _delaySamples(sampleRate, delay),
-          0,
-          growable: false,
-        );
+  }) : _gain = gain,
+       _delay = delay,
+       _buffer = List<double>.filled(
+         _delaySamples(sampleRate, delay),
+         0,
+         growable: false,
+       );
 
   double get gain => _gain;
   Duration get delay => _delay;

@@ -57,42 +57,43 @@ class MediaTransferQueueItem {
       remoteTrack: remoteTrack,
       bytesTransferred: bytesTransferred ?? this.bytesTransferred,
       totalBytes: totalBytes ?? this.totalBytes,
-      destinationPath:
-          clearDestinationPath ? null : destinationPath ?? this.destinationPath,
+      destinationPath: clearDestinationPath
+          ? null
+          : destinationPath ?? this.destinationPath,
       error: clearError ? null : error ?? this.error,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'direction': direction.name,
-        'title': title,
-        'status': status.name,
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-        'sourcePath': sourcePath,
-        'remoteTrack': remoteTrack == null
-            ? null
-            : {
-                'id': remoteTrack!.id,
-                'title': remoteTrack!.title,
-                'artist': remoteTrack!.artist,
-                'album': remoteTrack!.album,
-                'format': remoteTrack!.format,
-                'byteLength': remoteTrack!.byteLength,
-                'durationMs': remoteTrack!.duration?.inMilliseconds,
-                'streamPath': remoteTrack!.streamPath,
-                'downloadPath': remoteTrack!.downloadPath,
-                'hasLyrics': remoteTrack!.hasLyrics,
-                'lyricsPath': remoteTrack!.lyricsPath,
-                'hasArtwork': remoteTrack!.hasArtwork,
-                'artworkPath': remoteTrack!.artworkPath,
-              },
-        'bytesTransferred': bytesTransferred,
-        'totalBytes': totalBytes,
-        'destinationPath': destinationPath,
-        'error': error,
-      };
+    'id': id,
+    'direction': direction.name,
+    'title': title,
+    'status': status.name,
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+    'sourcePath': sourcePath,
+    'remoteTrack': remoteTrack == null
+        ? null
+        : {
+            'id': remoteTrack!.id,
+            'title': remoteTrack!.title,
+            'artist': remoteTrack!.artist,
+            'album': remoteTrack!.album,
+            'format': remoteTrack!.format,
+            'byteLength': remoteTrack!.byteLength,
+            'durationMs': remoteTrack!.duration?.inMilliseconds,
+            'streamPath': remoteTrack!.streamPath,
+            'downloadPath': remoteTrack!.downloadPath,
+            'hasLyrics': remoteTrack!.hasLyrics,
+            'lyricsPath': remoteTrack!.lyricsPath,
+            'hasArtwork': remoteTrack!.hasArtwork,
+            'artworkPath': remoteTrack!.artworkPath,
+          },
+    'bytesTransferred': bytesTransferred,
+    'totalBytes': totalBytes,
+    'destinationPath': destinationPath,
+    'error': error,
+  };
 
   factory MediaTransferQueueItem.fromJson(Map<String, dynamic> json) {
     final directionName = json['direction'] as String?;
@@ -164,8 +165,7 @@ class MediaTransferQueueSnapshot {
       items: items ?? this.items,
       isPaused: isPaused ?? this.isPaused,
       isProcessing: isProcessing ?? this.isProcessing,
-      pauseReason:
-          clearPauseReason ? null : pauseReason ?? this.pauseReason,
+      pauseReason: clearPauseReason ? null : pauseReason ?? this.pauseReason,
     );
   }
 }

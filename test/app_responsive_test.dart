@@ -29,24 +29,27 @@ void main() {
     });
   });
 
-  test('rail navigation is viewport based and avoids short landscape screens', () {
-    final narrowDesktop = AppResponsive.fromSize(
-      const Size(800, 800),
-      desktopPlatform: true,
-    );
-    final expandedTablet = AppResponsive.fromSize(
-      const Size(1024, 768),
-      desktopPlatform: false,
-    );
-    final shortLandscape = AppResponsive.fromSize(
-      const Size(844, 390),
-      desktopPlatform: false,
-    );
+  test(
+    'rail navigation is viewport based and avoids short landscape screens',
+    () {
+      final narrowDesktop = AppResponsive.fromSize(
+        const Size(800, 800),
+        desktopPlatform: true,
+      );
+      final expandedTablet = AppResponsive.fromSize(
+        const Size(1024, 768),
+        desktopPlatform: false,
+      );
+      final shortLandscape = AppResponsive.fromSize(
+        const Size(844, 390),
+        desktopPlatform: false,
+      );
 
-    expect(narrowDesktop.useNavigationRail, isFalse);
-    expect(expandedTablet.useNavigationRail, isTrue);
-    expect(shortLandscape.useNavigationRail, isFalse);
-  });
+      expect(narrowDesktop.useNavigationRail, isFalse);
+      expect(expandedTablet.useNavigationRail, isTrue);
+      expect(shortLandscape.useNavigationRail, isFalse);
+    },
+  );
 
   test('touch platforms preserve 48dp minimum interactive extent', () {
     expect(
@@ -81,13 +84,16 @@ void main() {
     expect(extraLarge.playerContentMaxWidth, lessThan(extraLarge.width));
   });
 
-  test('narrow desktop windows keep larger controls after actions collapse', () {
-    final narrow = AppResponsive.fromSize(
-      const Size(580, 720),
-      desktopPlatform: true,
-    );
-    expect(narrow.minimumInteractiveExtent, 48);
-  });
+  test(
+    'narrow desktop windows keep larger controls after actions collapse',
+    () {
+      final narrow = AppResponsive.fromSize(
+        const Size(580, 720),
+        desktopPlatform: true,
+      );
+      expect(narrow.minimumInteractiveExtent, 48);
+    },
+  );
 
   test('grid columns respond to width while remaining bounded', () {
     final phone = AppResponsive.fromSize(

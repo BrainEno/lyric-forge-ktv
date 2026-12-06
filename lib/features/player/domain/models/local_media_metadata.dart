@@ -68,14 +68,14 @@ class LocalMediaMetadata {
   }
 
   Map<String, dynamic> toJson() => {
-        'sourcePath': sourcePath,
-        'title': title,
-        'artist': artist,
-        'album': album,
-        'artworkPath': artworkPath,
-        'updatedAt': updatedAt.toIso8601String(),
-        'metadata': metadata,
-      };
+    'sourcePath': sourcePath,
+    'title': title,
+    'artist': artist,
+    'album': album,
+    'artworkPath': artworkPath,
+    'updatedAt': updatedAt.toIso8601String(),
+    'metadata': metadata,
+  };
 
   factory LocalMediaMetadata.fromJson(Map<String, dynamic> json) {
     return LocalMediaMetadata(
