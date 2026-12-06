@@ -92,7 +92,8 @@ void expectProofreadPipelineInvariants({
       expect(
         timingConflict,
         isTrue,
-        reason: 'I6: an invalid source interval must be explicitly marked timingConflict.',
+        reason:
+            'I6: an invalid source interval must be explicitly marked timingConflict.',
       );
     }
     if (!timingConflict) {

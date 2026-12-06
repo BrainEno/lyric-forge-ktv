@@ -17,10 +17,7 @@ abstract class LocalMediaCollectionRepository {
 
   Future<List<LocalPlaylist>> getPlaylists();
 
-  Future<LocalPlaylist> createPlaylist(
-    String name, {
-    String? description,
-  });
+  Future<LocalPlaylist> createPlaylist(String name, {String? description});
 
   Future<LocalPlaylist> renamePlaylist(String playlistId, String name);
 

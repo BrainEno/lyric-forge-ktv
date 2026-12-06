@@ -43,8 +43,9 @@ void main() {
     );
   });
 
-  testWidgets('stage focuses current line and keeps neighbours visible',
-      (tester) async {
+  testWidgets('stage focuses current line and keeps neighbours visible', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
