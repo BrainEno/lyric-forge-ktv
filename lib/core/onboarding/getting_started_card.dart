@@ -337,9 +337,8 @@ class _StepTile extends StatelessWidget {
       return ExcludeSemantics(
         child: Text(
           GettingStartedCardText.doneLabel,
-          style: Theme.of(
-            context,
-          ).textTheme.labelMedium?.copyWith(color: AppColors.success),
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: AppColors.success),
         ),
       );
     }

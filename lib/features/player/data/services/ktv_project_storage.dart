@@ -24,6 +24,6 @@ class KtvProjectStorage {
 
   static String join(String left, String right) =>
       left.endsWith(Platform.pathSeparator)
-          ? '$left$right'
-          : '$left${Platform.pathSeparator}$right';
+      ? '$left$right'
+      : '$left${Platform.pathSeparator}$right';
 }

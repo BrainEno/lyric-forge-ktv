@@ -74,9 +74,8 @@ class FileLogSink implements LogSink {
       await file.rename(rotated.path);
       size = 0;
     }
-    await File(
-      file.path,
-    ).writeAsBytes(bytes, mode: FileMode.append, flush: true);
+    await File(file.path)
+        .writeAsBytes(bytes, mode: FileMode.append, flush: true);
     _knownSize = size + bytes.length;
   }
 

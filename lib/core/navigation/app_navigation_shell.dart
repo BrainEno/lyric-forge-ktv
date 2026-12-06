@@ -230,9 +230,8 @@ class _AppNavigationRailState extends State<AppNavigationRail>
           Text(
             keys,
             maxLines: 1,
-            style: Theme.of(
-              context,
-            ).textTheme.labelSmall?.copyWith(color: AppColors.textTertiary),
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: AppColors.textTertiary),
           ),
         ],
       ),

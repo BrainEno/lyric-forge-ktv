@@ -91,9 +91,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('hides audition when audio is unavailable', (
-    tester,
-  ) async {
+  testWidgets('hides audition when audio is unavailable', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(

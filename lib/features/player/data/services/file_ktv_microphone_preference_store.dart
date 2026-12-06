@@ -5,8 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../domain/services/ktv_microphone_preference_store.dart';
 
-class FileKtvMicrophonePreferenceStore
-    implements KtvMicrophonePreferenceStore {
+class FileKtvMicrophonePreferenceStore implements KtvMicrophonePreferenceStore {
   static const String _fileName = 'ktv_microphone_preferences.json';
   static const String _preferredInputDeviceKey = 'preferredInputDeviceId';
 
