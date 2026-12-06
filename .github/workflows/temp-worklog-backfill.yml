@@ -61,7 +61,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ inputs.issue }}
+          ISSUE: ${{ inputs.issue || '526' }}
         run: |
           set -uo pipefail
           git add -N docs/log/entries/
