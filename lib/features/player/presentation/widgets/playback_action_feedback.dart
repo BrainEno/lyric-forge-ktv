@@ -17,8 +17,6 @@ Future<void> runPlaybackActionWithFeedback(
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        const SnackBar(content: Text('播放失败，请检查音频或连接状态后重试。')),
-      );
+      ..showSnackBar(const SnackBar(content: Text('播放失败，请检查音频或连接状态后重试。')));
   }
 }
