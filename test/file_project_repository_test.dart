@@ -665,7 +665,7 @@ void main() {
       project = await repository.updateProject(
         project.copyWith(lyricDocument: _lyricDocument()),
       );
-      await pumpEventQueue();
+      await _waitForBackgroundSave(metadataRepository);
       expect(metadataRepository.saved?.metadata['linkedProjectId'], project.id);
 
       final savedBeforeSecondLinkCall = metadataRepository.saved;
@@ -675,10 +675,25 @@ void main() {
           name: 'Renamed Song',
         ),
       );
-      await pumpEventQueue();
+      // The second save does not start a link at all (the lyrics already
+      // existed), so this only guards against a regression that would.
+      await Future<void>.delayed(const Duration(milliseconds: 200));
       expect(metadataRepository.saved, same(savedBeforeSecondLinkCall));
     },
   );
+}
+
+/// The auto-link runs unawaited and does real file IO, so a fixed number of
+/// event-queue turns is not a reliable barrier: wait for its observable
+/// result, with a deadline so a missing save still fails.
+Future<void> _waitForBackgroundSave(_FakeMetadataRepository repository) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (repository.saved == null) {
+    if (DateTime.now().isAfter(deadline)) {
+      fail('The background lyric association never saved the metadata.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
 }
 
 LyricDocument _lyricDocument({String text = '第一句'}) => LyricDocument(

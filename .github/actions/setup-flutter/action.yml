@@ -1,5 +1,10 @@
 name: Set up pinned Flutter SDK
 description: Install the repository's single Flutter SDK version from .fvmrc.
+inputs:
+  resolve-packages:
+    description: Also run `flutter pub get --enforce-lockfile` and fail if pubspec.lock or analysis_options.yaml would change.
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -30,3 +35,7 @@ runs:
     - name: Verify installed Flutter and Dart SDK pin
       shell: bash
       run: bash scripts/check_flutter_sdk.sh flutter
+    - name: Resolve Flutter packages
+      if: ${{ inputs.resolve-packages == 'true' }}
+      shell: bash
+      run: flutter pub get --enforce-lockfile && git diff --exit-code -- pubspec.lock analysis_options.yaml
