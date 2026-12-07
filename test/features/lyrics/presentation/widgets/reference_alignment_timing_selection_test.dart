@@ -203,6 +203,35 @@ void main() {
     expect(selected!.acceptedReferenceTimingIndices, isEmpty);
   });
 
+  testWidgets('one tap selects green timings, and apply still writes', (
+    tester,
+  ) async {
+    await open(tester, verdict: LyricProofreadReviewVerdict.green);
+    final batch = find.byKey(const ValueKey('select_green_reference_timings'));
+    expect(find.text('勾选绿色行的对齐时间（1）'), findsOneWidget);
+    await tester.tap(batch);
+    await tester.pumpAndSettle();
+    expect(batch, findsNothing);
+    await showTiming(tester);
+    expect(tester.widget<CheckboxListTile>(timing()).value, isTrue);
+    await tester.tap(find.textContaining('应用所选（琥珀色'));
+    await tester.pumpAndSettle();
+    expect(selected!.acceptedProposalIndices, {0});
+    expect(selected!.acceptedReferenceTimingIndices, {0});
+  });
+
+  testWidgets('amber rows do not offer the one-tap timing selection', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(
+      find.byKey(const ValueKey('select_green_reference_timings')),
+      findsNothing,
+    );
+    await showTiming(tester);
+    expect(tester.widget<CheckboxListTile>(timing()).value, isFalse);
+  });
+
   for (final size in [const Size(320, 568), const Size(800, 480)]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets(

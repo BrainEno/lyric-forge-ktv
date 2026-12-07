@@ -10,6 +10,7 @@ import '../../domain/proofreading/proofread_result.dart';
 import '../../domain/proofreading/proofread_review_proposal.dart';
 import '../../domain/proofreading/proofread_strategy_selector.dart';
 import '../../domain/proofreading/reference_forced_alignment_planner.dart';
+import '../../domain/proofreading/reference_timing_batch_selection.dart';
 import '../../domain/services/character_diff_service.dart';
 import '../lyric_review_strings.dart';
 
@@ -450,6 +451,21 @@ class _LyricProofreadReviewDialogState
 
   bool get _canApplyGreen => _greenChangeCount > 0;
 
+  Set<int> get _greenTimingCandidates {
+    return greenReferenceTimingCandidates(
+      widget.items,
+      timingSelectable: widget.allowReferenceTimingSelection,
+      originalGlobalOffset: widget.originalGlobalOffset,
+    );
+  }
+
+  int get _unselectedGreenTimingCount {
+    final unselected = _greenTimingCandidates.difference(
+      _acceptedReferenceTimings,
+    );
+    return unselected.length;
+  }
+
   bool get _canApplySelected =>
       _greenChangeCount > 0 ||
       _selectedAmberChangeCount > 0 ||
@@ -655,6 +671,14 @@ class _LyricProofreadReviewDialogState
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
+        if (_unselectedGreenTimingCount > 0)
+          TextButton(
+            key: const ValueKey('select_green_reference_timings'),
+            onPressed: () => setState(
+              () => _acceptedReferenceTimings.addAll(_greenTimingCandidates),
+            ),
+            child: Text('勾选绿色行的对齐时间（$_unselectedGreenTimingCount）'),
+          ),
         TextButton(
           onPressed: _canApplyGreen ? _finishGreenOnly : null,
           child: Text('仅应用绿色（$_greenChangeCount）'),
