@@ -84,6 +84,13 @@
 
 <!-- BEGIN AUTO-GENERATED WORK LOG REFERENCES -->
 ## Additional archived entries (auto-generated)
+- [2026-12-01 11:40] Apply the standard LRC offset direction on import ([entry](log/entries/2026-12-01-1140-lrc-offset-standard-direction.md))
+- [2026-12-01 11:00] Group review and playback inputs, close E-06 and S-05 ([entry](log/entries/2026-12-01-1100-group-review-and-playback-inputs.md))
+- [2026-12-01 09:30] Drop the version suffix from smart proofreading ([entry](log/entries/2026-12-01-0930-drop-the-version-suffix-from-smart-proofreading.md))
+- [2026-11-30 11:00] Tidy the desktop transfer hub ([entry](log/entries/2026-11-30-1100-tidy-the-desktop-transfer-hub.md))
+- [2026-11-30 09:30] Show automatic pairings in settings ([entry](log/entries/2026-11-30-0930-show-automatic-pairings-in-settings.md))
+- [2026-11-29 11:00] Tidy reorder callbacks and pending colours ([entry](log/entries/2026-11-29-1100-tidy-reorder-callbacks-and-pending-colours.md))
+- [2026-11-29 09:30] Let the library take back paired lyrics ([entry](log/entries/2026-11-29-0930-let-the-library-take-back-paired-lyrics.md))
 - [2026-11-28 17:59] Split HttpMediaHubService into focused upload, responder, and disk-space modules ([entry](log/entries/2026-11-28-1759-split-http-media-hub-service.md))
 - [2026-11-28 13:00] Pair lyric files in the library folder ([entry](log/entries/2026-11-28-1300-pair-lyric-files-in-the-library-folder.md))
 - [2026-11-28 11:00] Add a global bulk review button ([entry](log/entries/2026-11-28-1100-add-a-global-bulk-review-button.md))
