@@ -34,20 +34,46 @@ void main() {
     );
   });
 
-  test('every key has an English entry without Chinese characters', () {
-    for (final key in ProofreadCopyKey.values) {
-      final value = proofreadCopyEn[key];
-      expect(value, isNotNull, reason: '$key has no English entry');
-      expect(value!.trim(), isNotEmpty, reason: '$key is blank');
-      expect(_cjk.hasMatch(value), isFalse, reason: '$key contains CJK text');
-    }
+  test('no English entry ships until it is reviewed (D-081)', () {
+    expect(proofreadCopyEn, isEmpty);
   });
 
-  test('English is returned only when selected', () {
+  test('English falls back to Chinese while no entry is reviewed', () {
     for (final key in ProofreadCopyKey.values) {
       expect(
         proofreadCopy(key, language: ProofreadCopyLanguage.en),
-        proofreadCopyEn[key],
+        proofreadCopyZh[key],
+      );
+    }
+  });
+
+  test('English entries, when present, contain no Chinese characters', () {
+    for (final entry in proofreadCopyEn.entries) {
+      expect(
+        _cjk.hasMatch(entry.value),
+        isFalse,
+        reason: '${entry.key} contains CJK text',
+      );
+    }
+  });
+
+  test('English is returned only when selected and present', () {
+    for (final key in ProofreadCopyKey.values) {
+      expect(
+        proofreadCopyLookup(
+          key,
+          ProofreadCopyLanguage.en,
+          english: {key: 'Reviewed text'},
+        ),
+        'Reviewed text',
+      );
+      expect(
+        proofreadCopyLookup(
+          key,
+          ProofreadCopyLanguage.zhCn,
+          english: {key: 'Reviewed text'},
+        ),
+        proofreadCopyZh[key],
       );
     }
   });
@@ -55,11 +81,7 @@ void main() {
   test('a missing English entry falls back to Chinese', () {
     for (final key in ProofreadCopyKey.values) {
       expect(
-        proofreadCopyLookup(
-          key,
-          ProofreadCopyLanguage.en,
-          english: const {},
-        ),
+        proofreadCopyLookup(key, ProofreadCopyLanguage.en, english: const {}),
         proofreadCopyZh[key],
       );
     }
