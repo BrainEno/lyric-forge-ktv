@@ -26,17 +26,11 @@ const Map<ProofreadCopyKey, String> proofreadCopyZh = {
       LyricReviewStrings.droppedReferenceItemReason,
 };
 
-/// Draft English copy. It must be reviewed by a native speaker before English
-/// is enabled by default (D-081).
-const Map<ProofreadCopyKey, String> proofreadCopyEn = {
-  ProofreadCopyKey.auditionPlayTooltip: 'Play or resume this line',
-  ProofreadCopyKey.auditionPauseTooltip: 'Pause this line',
-  ProofreadCopyKey.auditionInvalidStart:
-      'This line has an invalid start or end time and cannot be previewed.',
-  ProofreadCopyKey.auditionErrorPrefix: 'Cannot preview the current line: ',
-  ProofreadCopyKey.droppedReferenceItemReason:
-      'No reliable reference match; excluded by default, tick to restore.',
-};
+/// English copy. Empty on purpose: lyric presentation may not contain
+/// English-only user-facing sentences (the #442 language contract test), so
+/// draft English entries were removed. Entries return only once localization
+/// resources exist and the copy is reviewed (D-081).
+const Map<ProofreadCopyKey, String> proofreadCopyEn = {};
 
 /// Returns the copy for [key] in [language], using Chinese by default.
 String proofreadCopy(
