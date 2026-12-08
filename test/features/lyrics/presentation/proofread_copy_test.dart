@@ -55,11 +55,7 @@ void main() {
   test('a missing English entry falls back to Chinese', () {
     for (final key in ProofreadCopyKey.values) {
       expect(
-        proofreadCopyLookup(
-          key,
-          ProofreadCopyLanguage.en,
-          english: const {},
-        ),
+        proofreadCopyLookup(key, ProofreadCopyLanguage.en, english: const {}),
         proofreadCopyZh[key],
       );
     }
