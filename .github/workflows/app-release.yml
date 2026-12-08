@@ -1,15 +1,23 @@
 name: App release
 
-# Builds the Windows, macOS and iOS apps and publishes them to a GitHub
-# Release. Runs when a `v*` tag is pushed, or manually for an existing tag.
+# Builds the Windows, macOS, iOS and Android apps and publishes them to a
+# GitHub Release. Runs when a `v*` tag is pushed, or manually.
 #
 # Artifacts:
-# - Windows: zip of the Release folder (run ElysiumPlayer.exe).
-# - macOS: zip of Elysium Player.app. The app is NOT notarized; Gatekeeper
-#   blocks it on first launch. Right-click > Open, or remove the quarantine
-#   flag with `xattr -dr com.apple.quarantine "Elysium Player.app"`.
-# - iOS: UNSIGNED .ipa. Re-sign it (Sideloadly, AltStore, or your own
-#   certificate) before installing it on a device.
+# - Windows: installer (Inno Setup) ElysiumPlayer-<tag>-windows-x64-setup.exe.
+#   Per-user install by default; no administrator rights required.
+# - macOS: ElysiumPlayer-<tag>-macos.dmg containing Elysium Player.app. The app
+#   is NOT notarized; Gatekeeper blocks it on first launch. Right-click > Open,
+#   or remove the quarantine flag with
+#   `xattr -dr com.apple.quarantine "Elysium Player.app"`.
+# - iOS: UNSIGNED ElysiumPlayer-<tag>-ios-unsigned.ipa. Load it with iloader
+#   or re-sign it before installing on a device.
+# - Android: ElysiumPlayer-<tag>-android.apk, signed with the debug key
+#   (sideload only; not a Play Store build).
+#
+# Manual runs: set `dry_run` to build all four artifacts without creating a
+# GitHub Release. Dry runs use a throwaway v0.0.0-dryrun.<run> name and skip
+# publish, so they do not require an existing tag.
 #
 # The publish job refuses to run unless the tagged commit passed the
 # Flutter Quality Gate (flutter-quality.yml) with a successful run.
@@ -20,9 +28,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to build and publish, such as v1.0.0-rc.1
-        required: true
+        description: Existing tag to build and publish, such as v1.0.0-rc.1 (ignored for dry runs)
+        required: false
         type: string
+      dry_run:
+        description: Build all artifacts but do not publish a GitHub Release
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -38,6 +51,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       sha: ${{ steps.tag.outputs.sha }}
+      dry_run: ${{ steps.tag.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,15 +59,26 @@ jobs:
       - id: tag
         env:
           TAG_INPUT: ${{ inputs.tag || github.ref_name }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          tag="$TAG_INPUT"
+          if [[ "$DRY_RUN" == "true" ]]; then
+            tag="v0.0.0-dryrun.${RUN_NUMBER}"
+          else
+            tag="$TAG_INPUT"
+          fi
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
             echo "::error::tag must look like v1.2.3 or v1.2.3-rc.1, got '$tag'"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ "$DRY_RUN" == "true" ]]; then
+            echo "dry_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
 
   windows:
     needs: resolve
@@ -68,7 +93,9 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub get --enforce-lockfile
       - run: flutter build windows --release
-      - name: Package Windows app
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -76,13 +103,25 @@ jobs:
           if (-not (Test-Path "$dir/ElysiumPlayer.exe")) {
             throw "ElysiumPlayer.exe not found in $dir"
           }
-          $name = "ElysiumPlayer-$env:TAG-windows-x64.zip"
-          Compress-Archive -Path "$dir/*" -DestinationPath $name
-          Write-Output "packaged $name"
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found at $iscc"
+          }
+          $src = (Resolve-Path $dir).Path
+          $out = (Get-Location).Path
+          $base = "ElysiumPlayer-$env:TAG-windows-x64-setup"
+          & $iscc "/DAppVersion=$env:TAG" "/DSourceDir=$src" "/DOutputDir=$out" "/DOutputBaseName=$base" 'packaging/windows/ElysiumPlayer.iss'
+          if ($LASTEXITCODE -ne 0) {
+            throw "ISCC failed with exit code $LASTEXITCODE"
+          }
+          if (-not (Test-Path "$base.exe")) {
+            throw "installer $base.exe was not produced"
+          }
+          Write-Output "packaged $base.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: windows-app
-          path: ElysiumPlayer-*-windows-x64.zip
+          path: ElysiumPlayer-*-windows-x64-setup.exe
           retention-days: 14
           if-no-files-found: error
 
@@ -99,18 +138,24 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub get --enforce-lockfile
       - run: flutter build macos --release
-      - name: Package macOS app
+      - name: Package macOS DMG
         run: |
           set -euo pipefail
           app="build/macos/Build/Products/Release/Elysium Player.app"
           test -d "$app"
-          name="ElysiumPlayer-${TAG}-macos.zip"
-          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" "$name"
+          name="ElysiumPlayer-${TAG}-macos.dmg"
+          stage="$RUNNER_TEMP/dmg-stage"
+          rm -rf "$stage" && mkdir -p "$stage"
+          cp -R "$app" "$stage/"
+          ln -s /Applications "$stage/Applications"
+          rm -f "$name"
+          hdiutil create -volname "Elysium Player" -srcfolder "$stage" -ov -format UDZO "$name"
+          test -s "$name"
           echo "packaged $name"
       - uses: actions/upload-artifact@v4
         with:
           name: macos-app
-          path: ElysiumPlayer-*-macos.zip
+          path: ElysiumPlayer-*-macos.dmg
           retention-days: 14
           if-no-files-found: error
 
@@ -146,8 +191,38 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+  android:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+      - uses: ./.github/actions/setup-flutter
+      - run: flutter pub get --enforce-lockfile
+      - name: Build Android APK (release)
+        run: flutter build apk --release
+      - name: Package APK
+        run: |
+          set -euo pipefail
+          apk="build/app/outputs/flutter-apk/app-release.apk"
+          test -f "$apk"
+          name="ElysiumPlayer-${TAG}-android.apk"
+          cp "$apk" "$name"
+          echo "packaged $name"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-app
+          path: ElysiumPlayer-*-android.apk
+          retention-days: 14
+          if-no-files-found: error
+
   publish:
-    needs: [resolve, windows, macos, ios]
+    needs: [resolve, windows, macos, ios, android]
+    if: ${{ needs.resolve.outputs.dry_run != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -184,8 +259,8 @@ jobs:
           set -euo pipefail
           shopt -s nullglob
           assets=(ElysiumPlayer-*)
-          if [ "${#assets[@]}" -ne 3 ]; then
-            echo "::error::expected 3 artifacts, found ${#assets[@]}: ${assets[*]}"
+          if [ "${#assets[@]}" -ne 4 ]; then
+            echo "::error::expected 4 artifacts, found ${#assets[@]}: ${assets[*]}"
             exit 1
           fi
           prerelease_flag=()
@@ -193,9 +268,10 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Elysium Player $TAG, built from commit $SHA.
 
-          - ElysiumPlayer-${TAG}-windows-x64.zip: Windows x64 build.
-          - ElysiumPlayer-${TAG}-macos.zip: macOS build, not notarized. Right-click > Open on first launch.
-          - ElysiumPlayer-${TAG}-ios-unsigned.ipa: unsigned iOS build. Re-sign before installing.
+          - ElysiumPlayer-${TAG}-windows-x64-setup.exe: Windows x64 installer.
+          - ElysiumPlayer-${TAG}-macos.dmg: macOS build, not notarized. Right-click > Open on first launch.
+          - ElysiumPlayer-${TAG}-ios-unsigned.ipa: unsigned iOS build. Load with iloader or re-sign before installing.
+          - ElysiumPlayer-${TAG}-android.apk: Android build signed with the debug key. Sideload only.
           EOF
           # Keep gh's own output and surface it as an annotation: step logs
           # are not always readable, annotations are.
