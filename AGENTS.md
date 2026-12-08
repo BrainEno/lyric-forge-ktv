@@ -36,7 +36,7 @@ Build a local-first music player with lyric editing, local ASR, vocal/instrument
 ## Coding rules
 
 - Prefer additive changes, stable names, explicit code, thin widgets, and business rules in use cases/services.
-- Use Chinese-facing labels only in UI-facing files.
+- Use Chinese-facing labels only in UI-facing files. Proofreading UI copy may gain an English variant only as decided in D-081: Chinese stays the default, and English is opt-in after native review.
 - Add comments only for non-obvious intent.
 - Prefer resumable pipelines over one-shot black boxes.
 - Treat automatic lyrics as editable drafts, not guaranteed truth; surface low-confidence/suspicious segments.
