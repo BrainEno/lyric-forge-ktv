@@ -201,6 +201,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.resolve.outputs.sha }}
+      # The ubuntu-latest image now defaults to JDK 25, which the Kotlin
+      # 2.2 compiler inside Gradle cannot parse ("25.0.5.1"). Pin JDK 17,
+      # matching the project's jvmTarget in android/app/build.gradle.kts.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub get --enforce-lockfile
       - name: Build Android APK (release)
