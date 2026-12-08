@@ -204,7 +204,23 @@ jobs:
       - uses: ./.github/actions/setup-flutter
       - run: flutter pub get --enforce-lockfile
       - name: Build Android APK (release)
-        run: flutter build apk --release
+        run: |
+          set -o pipefail
+          flutter build apk --release --verbose 2>&1 | tee "$RUNNER_TEMP/android-build.log"
+      - name: Surface Android build errors
+        if: failure()
+        run: |
+          grep -E "FAILURE|What went wrong|^e: |Execution failed|error:" "$RUNNER_TEMP/android-build.log" \
+            | head -40 | while IFS= read -r line; do echo "::error::${line:0:400}"; done || true
+          cp "$RUNNER_TEMP/android-build.log" "$RUNNER_TEMP/android-build-failure.log" 2>/dev/null || true
+      - name: Upload Android build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-build-log
+          path: ${{ runner.temp }}/android-build-failure.log
+          retention-days: 7
+          if-no-files-found: warn
       - name: Package APK
         run: |
           set -euo pipefail
