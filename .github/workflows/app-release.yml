@@ -210,9 +210,17 @@ jobs:
       - name: Surface Android build errors
         if: failure()
         run: |
-          grep -E "FAILURE|What went wrong|^e: |Execution failed|error:" "$RUNNER_TEMP/android-build.log" \
-            | head -40 | while IFS= read -r line; do echo "::error::${line:0:400}"; done || true
-          cp "$RUNNER_TEMP/android-build.log" "$RUNNER_TEMP/android-build-failure.log" 2>/dev/null || true
+          log="$RUNNER_TEMP/android-build.log"
+          # Strip ANSI colour codes, then keep the Gradle failure block (the
+          # lines after "What went wrong") and Flutter's own error lines.
+          sed -E 's/\x1B\[[0-9;]*[A-Za-z]//g' "$log" > "$log.plain" || true
+          {
+            grep -A12 "What went wrong" "$log.plain" || true
+            grep -E "^(e: |Error:|\[!\])|Execution failed|Could not |not found|Failed to " "$log.plain" || true
+          } | head -40 | while IFS= read -r line; do echo "::error::${line:0:400}"; done
+          echo "--- last 80 lines of the Android build log ---"
+          tail -80 "$log.plain" || true
+          cp "$log.plain" "$RUNNER_TEMP/android-build-failure.log" 2>/dev/null || true
       - name: Upload Android build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
