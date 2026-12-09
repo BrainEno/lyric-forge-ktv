@@ -2,36 +2,37 @@
 
 ## 目标
 
-第五十七轮：拆分本地音乐库浏览页（D-077），把接近 1200 行预算的页面展示组件移出页面。
-
-- `local_library_explorer_screen.dart` 从 1124 行减到约 618 行，页面保留数据加载／重扫、存储修复、歌曲操作以及过滤排序状态。
-- 歌曲行视图模型移到 `presentation/local_library_explorer_song.dart`；列表／网格、卡片菜单和空状态移到 `widgets/local_library_explorer_views.dart`。
-- 更新目录卡片源码契约，并为视图模型增加元数据覆盖、缺失引用和播放项目映射测试。
-- 之前 PR #521（D-075、D-076）已 squash merge，合并提交为 `6cc280c82283a5cd5e538d2054feb7c4c00fcaf9`；本轮在该提交之后继续。
+在当前活动分支 `arena/8f6ac4a2-lyric-forge-ktv` 对 ASR 真实歌曲问题进行源码调查，并添加 Windows 本地完整音频验收入口。当前只完成调查/基准 harness 子任务；Roadhouse Blues 的识别错误根因没有真实样本证据，不得声称已修复。
 
 ## Git 现场
 
-- 分支：`arena/3ba64e05-lyric-forge-ktv`。
-- 本轮 PR：[#522 拆分本地音乐库浏览页（D-077）](https://github.com/BrainEno/lyric-forge-ktv/pull/522)，状态 OPEN；等待评审，未合并。
+- 当前分支：`arena/8f6ac4a2-lyric-forge-ktv`（active）。
+- 基线 HEAD：`b5d4f89 Center queue row controls and show completed queue state (#545)`。
+- `git status --short --branch`：当前有未提交新文件 `.opencode/skills/windows-real-audio-asr-benchmark/`、`docs/log/entries/2026-12-09-1448-windows-asr-benchmark.md`，以及本 handoff 更新。
+- `git diff --stat`：截至编写 handoff 时新文件未跟踪，普通 diff 不显示。
 
 ## 已改文件
 
-见工作日志 `2026-11-18-2305`（D-077）。
+- `.opencode/skills/windows-real-audio-asr-benchmark/SKILL.md`
+- `.opencode/skills/windows-real-audio-asr-benchmark/scripts/Invoke-WindowsAsrBenchmark.ps1`
+- `.opencode/skills/windows-real-audio-asr-benchmark/references/pipeline-audit.md`
+- `docs/log/entries/2026-12-09-1448-windows-asr-benchmark.md`
+- `docs/handoff.md`
 
 ## 检查结果
 
-- `git diff --check` 通过。
-- PR #522 当前 head `fd87ee2` 的 Flutter Quality Gate 通过（包含格式、分析和全量测试）；KTV history/recovery 检查通过。
-- 本地没有 Flutter/Dart SDK，验证由 GitHub Actions 执行。
+- 环境：Linux x86_64；git、Python 3、Node 可用；Flutter、Dart、FFmpeg/ffprobe、PowerShell、CMake 缺失；g++ 可用。未发现真实歌曲音频素材。没有 GPU/Windows/本地模型可供访问。
+- `git diff --check` 与未跟踪文件空白/NUL 检查：PASS。
+- ASR 固定 fixture JSON 解析、Harness 静态契约和目标 Flutter 测试文件路径检查：PASS（静态检查，不是运行 Dart/Flutter 测试）。
+- 直接 g++ 构建并运行 native separator 合成 WAV/protocol 测试：PASS，154 checks，0 failures；没有执行 ONNX 或 provider 推理。
+- dart format、flutter analyze、Flutter 测试、PowerShell 执行、模型集成、完整 Roadhouse Blues、Windows UI、真实分离与 DirectML/CPU 对照：NOT RUN。
 
 ## 下一步
 
-- 等待 PR #522 评审；CI 已全绿。
-- 有评审意见则修复并重跑；PR 不会自动合并，需用户明确要求。
+使用该 harness 的 Windows/PowerShell 本机验证并为 Roadhouse Blues 指定本地完整原始音频和其真实预期时长；记录分离、声道/mono 信号、Whisper/Qwen 分开识别以及完整结果/UI证据后，再针对证实根因改生产代码并增加对应回归测试。不要上传原始音频、文件路径或完整歌词。
 
 ## 已知风险
 
-- 此页面没有专属屏幕 widget 测试；新增视图模型测试与现有目录契约会覆盖展示映射的一部分，完整行为由全量测试兜底。
-- 真机上的大曲库筛选与网格布局仍需后续设备验证。
+Harness 当前未在 Windows PowerShell 运行验证，模型缓存识别采用本地文件名启发式；`-LaunchApp` 只启动桌面应用，识别与 UI 操作仍为人工，脚本不采集文本。完整歌曲时长匹配由用户提供且确认，不能证明素材身份或未剪辑。源代码审查显示已有完整双引擎融合/语言策略覆盖测试，但云端缺少 Flutter/Dart，不能将其报告为本次运行通过。无可靠 reference，CER/WER 不能计算。当前无生产 ASR 修复，无 commit/PR。
 
-最后更新：2026-11-18 23:00（UTC）
+最后更新：2026-12-09 14:48（UTC）
