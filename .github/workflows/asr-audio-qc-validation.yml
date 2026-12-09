@@ -1,0 +1,35 @@
+name: ASR audio QC validation
+
+# Level 1/2 contract tests for the audio measurement tool. These run on any
+# Linux runner with no Flutter SDK, FFmpeg or model files. They do not prove
+# anything about real songs; see .opencode/skills/windows-real-audio-asr-benchmark.
+
+on:
+  pull_request:
+    paths:
+      - "tool/asr_audio_qc/**"
+      - ".github/workflows/asr-audio-qc-validation.yml"
+      - ".opencode/skills/windows-real-audio-asr-benchmark/**"
+  push:
+    branches: [main]
+    paths:
+      - "tool/asr_audio_qc/**"
+      - ".github/workflows/asr-audio-qc-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audio-qc-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run audio QC unit tests
+        run: python3 -m unittest discover -s tool/asr_audio_qc -p 'test_*.py' -v
+      - name: Validate Skill script syntax
+        run: python3 -m py_compile tool/asr_audio_qc/audio_qc.py tool/asr_audio_qc/test_audio_qc.py
