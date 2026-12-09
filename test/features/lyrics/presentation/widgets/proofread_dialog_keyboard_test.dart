@@ -58,12 +58,13 @@ void main() {
       tester,
       () => _focusedAncestor<CheckboxListTile>()?.key == key,
     );
-    final before = tester.widget<CheckboxListTile>(find.byKey(key)).value;
+    final checkbox = find.byKey(key);
+    final before = tester.widget<CheckboxListTile>(checkbox).value ?? false;
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
 
-    expect(tester.widget<CheckboxListTile>(find.byKey(key)).value, !before);
+    expect(tester.widget<CheckboxListTile>(checkbox).value, !before);
   });
 
   testWidgets('the second transcript field is reachable by keyboard', (
