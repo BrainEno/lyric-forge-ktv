@@ -29,10 +29,8 @@ void main() {
     test(
       'past three seconds restarts the current song instead of going back',
       () async {
-        await session.setQueue(
-          [_item('a'), _item('b'), _item('c')],
-          startIndex: 1,
-        );
+        final items = [_item('a'), _item('b'), _item('c')];
+        await session.setQueue(items, startIndex: 1);
         await audio.setPosition(const Duration(seconds: 10));
         final loadsBefore = audio.loadedIds.length;
 
@@ -46,10 +44,8 @@ void main() {
     );
 
     test('within three seconds goes to the previous song', () async {
-      await session.setQueue(
-        [_item('a'), _item('b'), _item('c')],
-        startIndex: 1,
-      );
+      final items = [_item('a'), _item('b'), _item('c')];
+      await session.setQueue(items, startIndex: 1);
       await audio.setPosition(const Duration(seconds: 2));
 
       await session.skipPrevious();
@@ -87,10 +83,8 @@ void main() {
             random: Random(seed),
           );
 
-          await session.setQueue(
-            ids.map(_item).toList(),
-            startIndex: ids.length - 1,
-          );
+          final items = ids.map(_item).toList();
+          await session.setQueue(items, startIndex: ids.length - 1);
           await session.setRepeatMode(PlaybackRepeatMode.all);
           await session.setShuffleEnabled(true);
           final finished = session.currentState.currentItem!.id;
