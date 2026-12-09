@@ -79,10 +79,8 @@ void main() {
 
         await session.skipNext();
 
-        expect(
-          session.currentState.queue.map((item) => item.id).toList(),
-          ['a', 'b', 'c'],
-        );
+        final ids = session.currentState.queue.map((item) => item.id);
+        expect(ids.toList(), ['a', 'b', 'c']);
         expect(session.currentState.currentIndex, 2);
         expect(session.currentState.currentItem?.id, 'c');
         expect(audio.loadedIds.last, 'c');
