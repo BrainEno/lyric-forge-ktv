@@ -489,7 +489,7 @@ def main(argv=None):
         print(json.dumps({"ok": False, "error": str(error)}))
         return 1
     print(json.dumps(result, indent=2, ensure_ascii=False))
-    return 0
+    return 0 if result.get("ok", True) else 1
 
 
 if __name__ == "__main__":
