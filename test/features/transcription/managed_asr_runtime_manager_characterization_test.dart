@@ -94,19 +94,16 @@ void main() {
     if (root.existsSync()) root.deleteSync(recursive: true);
   });
 
-  test(
-    'inspect reports the managed root and no model when empty',
-    () async {
-      manager = build(_FakeProfileResolver(_intelMac));
+  test('inspect reports the managed root and no model when empty', () async {
+    manager = build(_FakeProfileResolver(_intelMac));
 
-      final status = await manager.inspect(whisperOnlyConfig());
+    final status = await manager.inspect(whisperOnlyConfig());
 
-      expect(status.managedRoot, root.path);
-      final model = _componentOf(status, AsrRuntimeComponent.whisperModel);
-      expect(model.state, AsrRuntimeComponentState.missing);
-      expect(model.resolvedPath, isNull);
-    },
-  );
+    expect(status.managedRoot, root.path);
+    final model = _componentOf(status, AsrRuntimeComponent.whisperModel);
+    expect(model.state, AsrRuntimeComponentState.missing);
+    expect(model.resolvedPath, isNull);
+  });
 
   test(
     'inspect finds whisper in the managed bundle when config is missing',
@@ -159,21 +156,18 @@ void main() {
     },
   );
 
-  test(
-    'repair keeps a configured model path that already exists',
-    () async {
-      final configuredPath = '${root.path}${Platform.pathSeparator}mine.bin';
-      final configured = File(configuredPath);
-      configured.writeAsBytesSync([0]);
-      manager = build(_FakeProfileResolver(_intelMac));
+  test('repair keeps a configured model path that already exists', () async {
+    final configuredPath = '${root.path}${Platform.pathSeparator}mine.bin';
+    final configured = File(configuredPath);
+    configured.writeAsBytesSync([0]);
+    manager = build(_FakeProfileResolver(_intelMac));
 
-      final repaired = await manager.repair(
-        whisperOnlyConfig(modelPath: configured.path),
-      );
+    final repaired = await manager.repair(
+      whisperOnlyConfig(modelPath: configured.path),
+    );
 
-      expect(repaired.modelPath, configured.path);
-    },
-  );
+    expect(repaired.modelPath, configured.path);
+  });
 
   test(
     'repair leaves configured paths unchanged when nothing is managed',
@@ -250,23 +244,17 @@ void main() {
     },
   );
 
-  test(
-    'cancel is a no-op when no install is running',
-    () async {
-      manager = build(_FakeProfileResolver(_intelMac));
+  test('cancel is a no-op when no install is running', () async {
+    manager = build(_FakeProfileResolver(_intelMac));
 
-      await expectLater(manager.cancel(), completes);
-    },
-  );
+    await expectLater(manager.cancel(), completes);
+  });
 
-  test(
-    'dispose closes the progress stream',
-    () async {
-      manager = build(_FakeProfileResolver(_intelMac));
+  test('dispose closes the progress stream', () async {
+    manager = build(_FakeProfileResolver(_intelMac));
 
-      final done = expectLater(manager.progressStream, emitsDone);
-      await manager.dispose();
-      await done;
-    },
-  );
+    final done = expectLater(manager.progressStream, emitsDone);
+    await manager.dispose();
+    await done;
+  });
 }
