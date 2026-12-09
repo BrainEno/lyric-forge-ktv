@@ -59,6 +59,18 @@ jobs:
           echo "Formatter differences found; applying them so the diff can be reviewed."
           dart format "${dart_files[@]}" >/dev/null
           git --no-pager diff --stat -- "${dart_files[@]}"
+          # Job logs are not always readable, so also publish the offending
+          # files and the start of the diff as annotations. The gate still
+          # fails below; this only makes the failure identify itself.
+          git --no-pager diff --name-only -- "${dart_files[@]}" \
+            | while IFS= read -r file; do
+              echo "::error file=${file}::dart format would change this file"
+            done
+          git --no-pager diff -U1 -- "${dart_files[@]}" 2>/dev/null \
+            | head -80 \
+            | while IFS= read -r line; do
+              echo "::error::${line:0:300}"
+            done
           exit 1
 
       # Vendored backend tests run with the app's locked dependency graph;
