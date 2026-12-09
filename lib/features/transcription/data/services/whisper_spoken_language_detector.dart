@@ -1,12 +1,14 @@
 import 'dart:io';
 
 import '../../domain/models/spoken_language.dart';
+import '../../domain/models/stereo_downmix.dart';
 import '../../domain/models/transcription_models.dart';
 import '../../domain/models/vocal_activity.dart';
 import '../../domain/services/spoken_language_detector.dart';
 import '../../domain/services/vocal_activity_analyzer.dart';
 import 'asr_audio_normalization.dart';
 import 'asr_process_supervisor.dart';
+import 'asr_stereo_downmix_probe.dart';
 import 'pcm_wav_clip_writer.dart';
 import 'pcm_wav_energy_reader.dart';
 
@@ -41,11 +43,13 @@ class WhisperSpokenLanguageDetector implements SpokenLanguageDetector {
     AsrProcessSupervisor? processSupervisor,
     SpokenLanguageProcessRunner? runProcess,
     Future<VocalEnergyEnvelope> Function(String path)? readEnvelope,
+    AsrStereoDownmixProbe? downmixProbe,
   }) : _policy = policy,
        _analyzer = analyzer,
        _supervisor = processSupervisor ?? AsrProcessSupervisor(),
        _runProcessOverride = runProcess,
-       _readEnvelope = readEnvelope ?? PcmWavEnergyReader.readInIsolate;
+       _readEnvelope = readEnvelope ?? PcmWavEnergyReader.readInIsolate,
+       _downmixProbe = downmixProbe;
 
   static const String detectLanguageFlag = '--detect-language';
   static const String _cancelledMessage = '歌词识别已取消';
@@ -58,6 +62,12 @@ class WhisperSpokenLanguageDetector implements SpokenLanguageDetector {
   final AsrProcessSupervisor _supervisor;
   final SpokenLanguageProcessRunner? _runProcessOverride;
   final Future<VocalEnergyEnvelope> Function(String path) _readEnvelope;
+
+  /// The probe clip is cut from the normalised mono audio; without a
+  /// downmix probe that mono keeps the historical `-ac 1` average (which
+  /// reads digital silence on a phase-cancelled stereo source — exactly the
+  /// input this detector must not listen to).
+  final AsrStereoDownmixProbe? _downmixProbe;
 
   bool _cancelled = false;
   Process? _active;
@@ -168,11 +178,20 @@ class WhisperSpokenLanguageDetector implements SpokenLanguageDetector {
     final given = request.normalizedInputAudioPath;
     if (given != null && await File(given).exists()) return given;
     final output = '${work.path}${Platform.pathSeparator}input.wav';
+    final probe = _downmixProbe;
+    final decision = probe == null
+        ? const StereoDownmixDecision.notProbed()
+        : await probe.decide(
+            ffmpegExecutable: config.ffmpegExecutable,
+            inputPath: request.inputAudioPath,
+            workDirectory: work.path,
+          );
     final result = await _run(
       config.ffmpegExecutable,
       AsrAudioNormalization.ffmpegArguments(
         inputPath: request.inputAudioPath,
         outputPath: output,
+        downmix: decision.mode,
       ),
       timeout: await AsrProcessTimeoutPolicy.ffmpegPreprocessingForFile(
         request.inputAudioPath,

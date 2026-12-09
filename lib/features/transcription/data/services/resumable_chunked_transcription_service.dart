@@ -9,6 +9,7 @@ import '../../../project/domain/models/lyric_document.dart';
 import '../../domain/models/independent_asr_evidence.dart';
 import '../../domain/models/chunked_independent_asr_evidence.dart';
 import '../../domain/models/fusion_timing_evidence.dart';
+import '../../domain/models/stereo_downmix.dart';
 import '../../domain/models/transcription_models.dart';
 import '../../domain/models/whisper_decoding_policy.dart';
 import '../../domain/services/transcription_service.dart';
@@ -16,6 +17,7 @@ import '../../domain/services/whisper_loop_recovery.dart';
 import 'asr_audio_normalization.dart';
 import 'asr_evidence_audio_verifier.dart';
 import 'asr_process_supervisor.dart';
+import 'asr_stereo_downmix_probe.dart';
 import 'asr_text_comparison.dart';
 
 /// Splits genuinely long audio into resumable chunks, keeping the wrapped
@@ -49,6 +51,10 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
   final AsrProcessSupervisor _processSupervisor;
   final Duration durationProbeTimeout;
 
+  /// Measures the source before chunk extraction turns it mono. Null keeps
+  /// the historical `-ac 1` average; see `StereoDownmixPolicy`.
+  final AsrStereoDownmixProbe? _downmixProbe;
+
   final StreamController<TranscriptionProgress> _progressController =
       StreamController<TranscriptionProgress>.broadcast();
 
@@ -62,8 +68,10 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
     this.overlap = defaultOverlap,
     this.maxAttempts = 3,
     AsrProcessSupervisor? processSupervisor,
+    AsrStereoDownmixProbe? downmixProbe,
     this.durationProbeTimeout = const Duration(seconds: 45),
   }) : _processSupervisor = processSupervisor ?? AsrProcessSupervisor(),
+       _downmixProbe = downmixProbe,
        assert(chunkDuration > overlap),
        assert(maxAttempts > 0),
        assert(durationProbeTimeout > Duration.zero);
@@ -84,6 +92,7 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
   static String checkpointConfigFingerprint(
     TranscriptionConfig config, {
     RecognitionHints hints = RecognitionHints.none,
+    StereoDownmixMode downmix = StereoDownmixMode.average,
   }) {
     final material = [
       'mode=${config.mode.name}',
@@ -101,6 +110,10 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
       'whisperDecoding=${const WhisperDecodingPolicy().fingerprintMaterial(profile: config.whisperDecodingProfile, hints: hints, language: config.language, chineseScript: config.chineseScriptOutputTarget)}',
       // Chunks recognised before loop recovery may hold looped rows.
       'whisperLoopRecovery=${WhisperLoopRecoveryPolicy.id}',
+      // The historical average keeps its historical fingerprint so existing
+      // checkpoints stay reusable; a measured alternative is a different
+      // audio input and must not replay them.
+      if (downmix != StereoDownmixMode.average) 'downmix=${downmix.name}',
     ].join('\u0000');
     return sha256.convert(utf8.encode(material)).toString();
   }
@@ -152,11 +165,23 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
       _emit(TranscriptionStage.preprocessing, 0.02, '正在准备可恢复分片');
       _throwIfCancelled();
 
+      // Every chunk is cut from the same measured downmix decision so the
+      // seams compare like with like.
+      final downmixProbe = _downmixProbe;
+      final downmixDecision = downmixProbe == null
+          ? const StereoDownmixDecision.notProbed()
+          : await downmixProbe.decide(
+              ffmpegExecutable: request.config.ffmpegExecutable,
+              inputPath: request.inputAudioPath,
+              workDirectory: root.path,
+            );
+
       final plan = _buildPlan(duration);
       final fingerprint = await _fingerprint(request.inputAudioPath);
       final configFingerprint = checkpointConfigFingerprint(
         request.config,
         hints: request.recognitionHints,
+        downmix: downmixDecision.mode,
       );
       // Stat-based checkpoint compatibility is insufficient for provenance.
       // Hash only highest-quality chunk runs; failure disables evidence, not ASR.
@@ -262,6 +287,7 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
           outputPath: wav.path,
           start: chunk.start,
           duration: chunk.end - chunk.start,
+          downmix: downmixDecision.mode,
         );
         _throwIfCancelled();
         final chunkHashBefore = canCaptureEvidence
@@ -466,6 +492,7 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
             'chunkDurationMs': chunkDuration.inMilliseconds,
             'chunkOverlapMs': overlap.inMilliseconds,
             'checkpointDirectory': root.path,
+            'audioDownmix': downmixDecision.toJson(),
           },
         ),
         normalizedAudioPath: request.inputAudioPath,
@@ -596,6 +623,7 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
     required String outputPath,
     required Duration start,
     required Duration duration,
+    StereoDownmixMode downmix = StereoDownmixMode.average,
   }) async {
     final file = File(outputPath);
     var outputComplete = false;
@@ -611,6 +639,7 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
           outputPath: outputPath,
           start: start,
           duration: duration,
+          downmix: downmix,
         ),
         timeout: timeout,
         operation: '音频分片',

@@ -8,7 +8,9 @@ import '../../domain/models/transcription_models.dart';
 import '../../domain/models/vocal_separation_models.dart';
 import '../../domain/services/project_vocal_separator.dart';
 import '../../domain/services/vocal_separation_planner.dart';
+import '../../domain/services/vocal_stem_auditor.dart';
 import 'asr_process_supervisor.dart' show AsrProcessStarter;
+import 'pcm_wav_channel_stats.dart';
 import 'separator_output_parser.dart';
 import 'vocal_separator_runtime.dart';
 
@@ -33,6 +35,12 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
   final DateTime Function() _now;
   final Stopwatch Function() _stopwatch;
 
+  /// Measures the written stems and judges them against the converted input
+  /// (D-043 follow-up: process success and `LF_STATS` alone cannot prove the
+  /// vocal stem contains vocals). Null keeps the earlier behaviour.
+  final VocalStemAuditor? _auditor;
+  final PcmWavChannelStatsReader _statsReader;
+
   bool _cancelled = false;
   Process? _active;
 
@@ -42,11 +50,15 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
     VocalSeparationPlanner planner = const VocalSeparationPlanner(),
     DateTime Function()? now,
     Stopwatch Function()? stopwatch,
+    VocalStemAuditor? auditor,
+    PcmWavChannelStatsReader? statsReader,
   }) : _runtime = runtime,
        _startProcess = startProcess ?? _startPlatformProcess,
        _planner = planner,
        _now = now ?? DateTime.now,
-       _stopwatch = stopwatch ?? Stopwatch.new;
+       _stopwatch = stopwatch ?? Stopwatch.new,
+       _auditor = auditor,
+       _statsReader = statsReader ?? const PcmWavChannelStatsReader();
 
   @override
   bool get supportsCurrentPlatform => _runtime.supportsCurrentPlatform;
@@ -192,6 +204,21 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
         );
       }
 
+      // The stem audit compares against the music that went in, so the
+      // converted input is measured while it still exists.
+      final auditor = _auditor;
+      StemMeasurement? inputMeasurement;
+      if (auditor != null) {
+        inputMeasurement = await _measure(input.path);
+        if (inputMeasurement == null) {
+          await _deleteQuietly(runDirectory);
+          return _failed(
+            VocalSeparationFailure.conversionFailed,
+            'converted input.wav cannot be measured',
+          );
+        }
+      }
+
       final separatorReport = SeparatorRunReport();
       // The bar never moves back, not even when a GPU fallback restarts
       // inference on the CPU; the percentage in the message is the truth.
@@ -234,6 +261,7 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
         separation,
         separatorReport,
         runDirectory,
+        inputMeasurement: inputMeasurement,
       );
       if (failure != null) {
         await _deleteQuietly(runDirectory);
@@ -320,8 +348,9 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
   Future<(VocalSeparationFailure, String)?> _validate(
     _ProcessOutcome separation,
     SeparatorRunReport report,
-    Directory runDirectory,
-  ) async {
+    Directory runDirectory, {
+    StemMeasurement? inputMeasurement,
+  }) async {
     if (separation.timedOut) {
       return (
         VocalSeparationFailure.separatorFailed,
@@ -349,7 +378,51 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
         'vocals/mix RMS ratio ${ratio.toStringAsFixed(4)}',
       );
     }
+    // What the separator printed is only a claim about its own output. The
+    // measured audit checks the bytes on disk even when LF_STATS never
+    // arrived, and never fails the run when no audit was requested.
+    final auditor = _auditor;
+    if (auditor == null || inputMeasurement == null) return null;
+    final vocalsMeasurement = await _measure(vocals.path);
+    if (vocalsMeasurement == null) {
+      return (
+        VocalSeparationFailure.invalidOutput,
+        'vocals.wav cannot be measured',
+      );
+    }
+    StemMeasurement? accompanimentMeasurement;
+    final accompaniment = File(_join(runDirectory.path, ['accompaniment.wav']));
+    if (await _nonEmpty(accompaniment)) {
+      accompanimentMeasurement = await _measure(accompaniment.path);
+    }
+    final audit = auditor.audit(
+      input: inputMeasurement,
+      vocals: vocalsMeasurement,
+      accompaniment: accompanimentMeasurement,
+    );
+    if (!audit.ok) {
+      return (audit.failure!, audit.reason);
+    }
     return null;
+  }
+
+  /// File-level measurements for [VocalStemAuditor]; null when the WAV
+  /// cannot be read (which the audit treats as its own failure).
+  Future<StemMeasurement?> _measure(String path) async {
+    try {
+      final stats = await _statsReader.read(path);
+      return StemMeasurement(
+        sampleRate: stats.sampleRate,
+        channels: stats.channels,
+        frames: stats.frames,
+        rms: stats.loudness,
+        peak: stats.peak,
+      );
+    } on FormatException {
+      return null;
+    } on FileSystemException {
+      return null;
+    }
   }
 
   Future<_ProcessOutcome> _runProcess(

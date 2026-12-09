@@ -14,6 +14,7 @@ import '../../../project/domain/models/audio_asset.dart';
 import '../../../project/domain/models/project_manifest.dart';
 import '../../../project/domain/repositories/project_repository.dart';
 import '../../domain/models/spoken_language.dart';
+import '../../domain/models/transcript_sanity.dart';
 import '../../domain/models/transcription_degradation.dart';
 import '../../domain/models/transcription_model_identity.dart';
 import '../../domain/models/transcription_models.dart';
@@ -494,8 +495,19 @@ class LocalProjectTranscriptionWorkflow
       _checkCancelled();
       // From here a project write may commit; do not report cancellation.
       _phase = _WorkflowPhase.committing;
-      _announce('正在保存歌词草稿', stage: TranscriptionStage.parsing);
       final draft = gapFill?.document ?? checked?.document ?? result.lyrics;
+      // A one-line "lyrics" draft is how the Roadhouse Blues failure looked
+      // from the UI. The sanity assessment only labels such a draft so the
+      // run report and diagnostics can point at the audio chain; it never
+      // edits or drops recognised lines.
+      final sanity = const TranscriptSanity().assess(
+        lines: draft.lines,
+        audioDuration: runProject.audioAsset?.duration,
+      );
+      _announce(
+        sanity.suspect ? '正在保存歌词草稿（识别文本疑似异常，建议核对）' : '正在保存歌词草稿',
+        stage: TranscriptionStage.parsing,
+      );
       final recognizedLyrics = draft.copyWith(
         metadata: {
           ...draft.metadata,
@@ -503,6 +515,7 @@ class LocalProjectTranscriptionWorkflow
           'editableDraft': true,
           // The editor's recognition summary shows it (D-062).
           SpokenLanguageResolution.metadataKey: ?spokenLanguage?.toJson(),
+          TranscriptSanity.metadataKey: sanity.toJson(),
         },
       );
       // A fresh draft has no manual edits, so the script preference can be

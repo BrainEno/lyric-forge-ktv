@@ -47,6 +47,13 @@ app.*.map.json
 # Local tooling / agent artifacts
 *hermes*
 
+# Acceptance run outputs (anonymous reports; regenerable on demand)
+/artifacts/
+
+# Local Python verification tooling (see tools/asr_audio_probe.py)
+/.venv/
+__pycache__/
+
 # Hand-checked ASR quality corpus (audio + lyrics stay local; see
 # docs/asr_quality_baseline.md). Reports are intentionally not ignored so a
 # baseline can be committed for regression comparison.
