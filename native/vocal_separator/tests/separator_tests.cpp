@@ -402,6 +402,7 @@ struct FakeEngine
     int calls = 0;
     lfsep::ExitCode code = lfsep::ExitCode::ok;
     bool wrong_length = false;
+    bool non_finite = false;
     bool throws = false;
     std::string provider_seen;
 
@@ -437,6 +438,10 @@ struct FakeEngine
         if (wrong_length)
         {
             result.vocals_left.pop_back();
+        }
+        if (non_finite)
+        {
+            result.vocals_left[0] = std::nanf("");
         }
         return result;
     }
@@ -600,6 +605,13 @@ void test_app_engine_errors()
     short_stem.wrong_length = true;
     CHECK(run(args, short_stem, &out) == 6);
     CHECK(contains(out, "wrong length"));
+
+    // NaN would be written as silence by the WAV encoder; it must fail instead.
+    FakeEngine nan_stem;
+    nan_stem.non_finite = true;
+    CHECK(run(args, nan_stem, &out) == 6);
+    CHECK(contains(out, "non-finite"));
+    CHECK(!std::filesystem::exists(dir / "o" / "vocals.wav"));
 
     FakeEngine throwing;
     throwing.throws = true;

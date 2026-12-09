@@ -3,6 +3,7 @@
 #include "report.hpp"
 #include "wav_io.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -21,6 +22,14 @@ int finish_with_error(std::ostream &out,
     out << error_line(static_cast<int>(code), message) << std::endl;
     err << "lyricforge-separator: " << message << std::endl;
     return static_cast<int>(code);
+}
+
+// A stem with NaN or infinite samples is corrupt, not quiet. The WAV encoder
+// would silently write those samples as zeros, so the check has to run first.
+bool all_finite(const std::vector<float> &samples)
+{
+    return std::all_of(samples.begin(), samples.end(),
+                       [](float value) { return std::isfinite(value); });
 }
 
 // UTF-8 text of [path] for the LF_DONE line. The app only treats LF_DONE as
@@ -142,6 +151,12 @@ int run_app(const std::vector<std::string> &args,
     {
         return finish_with_error(out, err, ExitCode::internal,
                                  "engine returned a stem of the wrong length");
+    }
+
+    if (!all_finite(result.vocals_left) || !all_finite(result.vocals_right))
+    {
+        return finish_with_error(out, err, ExitCode::internal,
+                                 "separator produced non-finite samples");
     }
 
     callbacks.stage("write");

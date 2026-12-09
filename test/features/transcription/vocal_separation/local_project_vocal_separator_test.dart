@@ -369,6 +369,19 @@ void main() {
     expect(result.outcome.failure, VocalSeparationFailure.invalidOutput);
   });
 
+  test('a stem without LF_STATS is not trusted as separated', () async {
+    final fixture = await _fixture();
+    fixture.processes.separator = (arguments, process) async {
+      await _writeStems(arguments);
+      process.emit('LF_PROVIDER dml');
+      process.emit('LF_DONE vocals=x');
+      process.finish(0);
+    };
+    final result = await fixture.run();
+    expect(result.outcome.failure, VocalSeparationFailure.invalidOutput);
+    expect(result.updatedAudio, isNull);
+  });
+
   test('an instrumental (near-silent stem) is recognised from the mix', () async {
     final fixture = await _fixture();
     fixture.processes.separator = (arguments, process) async {

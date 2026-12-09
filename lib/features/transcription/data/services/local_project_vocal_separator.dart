@@ -342,7 +342,15 @@ class LocalProjectVocalSeparator implements ProjectVocalSeparator {
     if (!await _nonEmpty(vocals)) {
       return (VocalSeparationFailure.invalidOutput, 'vocals.wav is missing');
     }
-    final ratio = report.stats?.vocalsToMixRatio;
+    // A stem the separator never measured cannot be trusted as audible vocals.
+    final stats = report.stats;
+    if (stats == null) {
+      return (
+        VocalSeparationFailure.invalidOutput,
+        'separator reported no stem statistics',
+      );
+    }
+    final ratio = stats.vocalsToMixRatio;
     if (ratio != null && ratio < silentStemRatio) {
       return (
         VocalSeparationFailure.silentStem,

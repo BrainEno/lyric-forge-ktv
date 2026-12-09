@@ -11,6 +11,7 @@
 
 #include <onnxruntime_cxx_api.h>
 
+#include <algorithm>
 #include <exception>
 #include <fstream>
 #include <iterator>
@@ -126,6 +127,19 @@ EngineResult run_demucs_onnx(const EngineRequest &request,
     const CliOptions &options = *request.options;
     const std::vector<float> &left = *request.left;
     const std::vector<float> &right = *request.right;
+
+    // Silence in, silence out. Demucs normalises by the mix's standard
+    // deviation, which is zero for an all-zero input: the division would yield
+    // NaN stems, so the model is not needed at all.
+    if (std::all_of(left.begin(), left.end(), [](float v) { return v == 0.0f; }) &&
+        std::all_of(right.begin(), right.end(), [](float v) { return v == 0.0f; }))
+    {
+        EngineResult silent;
+        silent.code = ExitCode::ok;
+        silent.vocals_left.assign(left.size(), 0.0f);
+        silent.vocals_right.assign(right.size(), 0.0f);
+        return silent;
+    }
 
     callbacks.stage("load-model");
     std::vector<char> bytes;
