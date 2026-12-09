@@ -427,9 +427,45 @@ class DefaultPlaybackSessionService
 
   Future<void> _playIndex(int index) async {
     await _persistCurrentHistory();
+    final previous = _state;
+    final wasPlaying = _audioPlayer.currentState.isPlaying;
+    final position = _audioPlayer.currentState.position;
     _emit(_state.copyWith(currentIndex: index));
     _handledCompletion = false;
-    await _loadCurrent();
+    await _loadNavigationTarget(
+      previous: previous,
+      wasPlaying: wasPlaying,
+      position: position,
+    );
+  }
+
+  /// Loads the current item after a navigation step. If the audio player
+  /// rejects it, the queue goes back to [previous] and that song is loaded
+  /// again at [position], so the queue and the audio never disagree.
+  ///
+  /// The player has already reported the failure through its error state,
+  /// and keyboard shortcuts call navigation unawaited. Rethrowing here would
+  /// surface as an uncaught error, so the failure is not rethrown.
+  Future<void> _loadNavigationTarget({
+    required PlaybackSessionState previous,
+    required bool wasPlaying,
+    required Duration position,
+  }) async {
+    try {
+      await _loadCurrent();
+      return;
+    } catch (_) {
+      // Roll back below.
+    }
+    if (_disposed) return;
+    _emit(previous);
+    _handledCompletion = false;
+    try {
+      await _loadCurrent(resumeFrom: position, autoplay: wasPlaying);
+    } catch (_) {
+      // The previous song also failed to load; its error is already in the
+      // player state, so there is nothing further to report here.
+    }
   }
 
   Future<void> _startNextShuffleCycle() async {
@@ -444,6 +480,9 @@ class DefaultPlaybackSessionService
       nextCycle[swapIndex] = first;
     }
     await _persistCurrentHistory();
+    final previous = _state;
+    final wasPlaying = _audioPlayer.currentState.isPlaying;
+    final position = _audioPlayer.currentState.position;
     _emit(
       _state.copyWith(
         queue: List<PlaybackItem>.unmodifiable(nextCycle),
@@ -451,7 +490,11 @@ class DefaultPlaybackSessionService
       ),
     );
     _handledCompletion = false;
-    await _loadCurrent();
+    await _loadNavigationTarget(
+      previous: previous,
+      wasPlaying: wasPlaying,
+      position: position,
+    );
   }
 
   Future<void> _handleCompletion() async {
