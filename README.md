@@ -128,7 +128,7 @@ The active Flutter version is recorded in [`.fvmrc`](.fvmrc). Read [`CONTRIBUTIN
 - `lib/core/` — shared application infrastructure and responsive layout.
 - `packages/` — maintained local plugin integration/forks used by the application.
 - `scripts/` — development, build, and quality-gate helpers.
-- `docs/` — architecture, environment setup, work log, and engineering decisions.
+- `docs/` — architecture, environment setup, work log, and engineering decisions. Start from [`docs/INDEX.md`](docs/INDEX.md) for document status.
 
 ## Scope and limitations
 
