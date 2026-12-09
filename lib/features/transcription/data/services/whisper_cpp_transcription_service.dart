@@ -4,12 +4,14 @@ import 'dart:io';
 import '../../../project/domain/models/lyric_document.dart';
 import '../../domain/models/qwen_decode_budget.dart'
     show normalizedPcmWavDuration;
+import '../../domain/models/stereo_downmix.dart';
 import '../../domain/models/transcription_models.dart';
 import '../../domain/models/whisper_decoding_policy.dart';
 import '../../domain/services/transcription_service.dart';
 import '../../domain/services/whisper_loop_recovery.dart';
 import 'asr_audio_normalization.dart';
 import 'asr_process_supervisor.dart';
+import 'asr_stereo_downmix_probe.dart';
 import 'whisper_json_transcript_parser.dart';
 
 /// Metadata key holding the decoding profile a Whisper run actually used.
@@ -24,14 +26,23 @@ class WhisperCppTranscriptionService implements TranscriptionService {
     bool? isWindows,
     WhisperDecodingPolicy decodingPolicy = const WhisperDecodingPolicy(),
     WhisperLoopRecoveryPolicy loopRecovery = const WhisperLoopRecoveryPolicy(),
+    AsrStereoDownmixProbe? downmixProbe,
   }) : _processSupervisor = processSupervisor ?? AsrProcessSupervisor(),
        _isWindows = isWindows ?? Platform.isWindows,
        _decodingPolicy = decodingPolicy,
-       _loopRecovery = loopRecovery;
+       _loopRecovery = loopRecovery,
+       _downmixProbe = downmixProbe;
 
   final bool _isWindows;
   final WhisperDecodingPolicy _decodingPolicy;
   final WhisperLoopRecoveryPolicy _loopRecovery;
+
+  /// Null keeps the historical `-ac 1` average; a probe measures the source
+  /// channels first (see `StereoDownmixPolicy` for when that matters).
+  final AsrStereoDownmixProbe? _downmixProbe;
+
+  /// The downmix this run's normalization decided on, for result metadata.
+  StereoDownmixDecision? _downmixDecision;
 
   /// Help-text probes are cached per binary identity (path, size, mtime), so a
   /// replaced runtime is probed again while a batch probes each binary once.
@@ -63,6 +74,7 @@ class WhisperCppTranscriptionService implements TranscriptionService {
 
     _running = true;
     _cancelRequested = false;
+    _downmixDecision = null;
 
     try {
       _emit(TranscriptionStage.validating, 0.02, '正在检查本地识别环境');
@@ -119,7 +131,19 @@ class WhisperCppTranscriptionService implements TranscriptionService {
       );
 
       _emit(TranscriptionStage.completed, 1.0, '歌词草稿已生成');
-      return result;
+      final downmix = _downmixDecision;
+      if (downmix == null) return result;
+      return TranscriptionResult(
+        lyrics: result.lyrics.copyWith(
+          metadata: {
+            ...result.lyrics.metadata,
+            'audioDownmix': downmix.toJson(),
+          },
+        ),
+        normalizedAudioPath: result.normalizedAudioPath,
+        rawJsonPath: result.rawJsonPath,
+        detectedLanguage: result.detectedLanguage,
+      );
     } on _CancelledException {
       _emit(TranscriptionStage.cancelled, 0.0, '歌词识别已取消');
       throw const TranscriptionException.cancelled('歌词识别已取消');
@@ -191,6 +215,18 @@ class WhisperCppTranscriptionService implements TranscriptionService {
     final file = File(outputPath);
     if (await file.exists()) await file.delete();
 
+    // Measure the channels before averaging them; without a probe this keeps
+    // the historical `-ac 1` path byte for byte.
+    final probe = _downmixProbe;
+    final decision = probe == null
+        ? const StereoDownmixDecision.notProbed()
+        : await probe.decide(
+            ffmpegExecutable: executable,
+            inputPath: inputPath,
+            workDirectory: Directory(outputPath).parent.path,
+          );
+    _downmixDecision = decision;
+
     var succeeded = false;
     try {
       final result = await _runProcess(
@@ -198,6 +234,7 @@ class WhisperCppTranscriptionService implements TranscriptionService {
         AsrAudioNormalization.ffmpegArguments(
           inputPath: inputPath,
           outputPath: outputPath,
+          downmix: decision.mode,
         ),
         operation: 'FFmpeg 音频预处理',
         timeout: await AsrProcessTimeoutPolicy.ffmpegPreprocessingForFile(

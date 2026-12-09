@@ -84,6 +84,7 @@
 
 <!-- BEGIN AUTO-GENERATED WORK LOG REFERENCES -->
 ## Additional archived entries (auto-generated)
+- [2026-12-01 12:00] Correct the review report and verified Issue claims ([entry](log/entries/2026-12-01-1200-correct-review-report-and-issues.md))
 - [2026-12-01 11:40] Apply the standard LRC offset direction on import ([entry](log/entries/2026-12-01-1140-lrc-offset-standard-direction.md))
 - [2026-12-01 11:00] Group review and playback inputs, close E-06 and S-05 ([entry](log/entries/2026-12-01-1100-group-review-and-playback-inputs.md))
 - [2026-12-01 09:30] Drop the version suffix from smart proofreading ([entry](log/entries/2026-12-01-0930-drop-the-version-suffix-from-smart-proofreading.md))

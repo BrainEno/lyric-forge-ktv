@@ -61,6 +61,7 @@ import '../features/transcription/data/services/file_batch_transcription_queue.d
 import '../features/transcription/data/services/file_transcription_settings_store.dart';
 import '../features/transcription/data/services/asr_download_connection_checker.dart';
 import '../features/transcription/data/services/asr_download_http_client_factory.dart';
+import '../features/transcription/data/services/asr_stereo_downmix_probe.dart';
 import '../features/transcription/data/services/high_quality_transcription_service.dart';
 import '../features/transcription/data/services/local_asr_end_to_end_smoke_test_service.dart';
 import '../features/transcription/data/services/local_asr_managed_storage_service.dart';
@@ -92,6 +93,7 @@ import '../features/transcription/domain/services/project_transcription_workflow
 import '../features/transcription/domain/services/transcription_profile_resolver.dart';
 import '../features/transcription/domain/services/transcription_service.dart';
 import '../features/transcription/domain/services/transcription_settings_store.dart';
+import '../features/transcription/domain/services/vocal_stem_auditor.dart';
 import '../features/transfer/data/services/discoverable_media_hub_service.dart';
 import '../features/transfer/data/services/file_media_hub_connection_store.dart';
 import '../features/transfer/data/services/file_media_hub_device_identity_store.dart';
@@ -188,6 +190,7 @@ class AppServices {
   late final MediaShareCatalog mediaShareCatalog;
   late final TranscriptionService transcriptionService;
   late final Qwen3AsrNativeTranscriptionService qwenNativeTranscriptionService;
+  late final AsrStereoDownmixProbe downmixProbe;
   late final AsrRuntimeManager asrRuntimeManager;
   late final LocalAsrManagedStorageService asrManagedStorageService;
   late final AsrStoragePreflightService asrStoragePreflightService;
@@ -394,7 +397,13 @@ class AppServices {
       delegate: resilientRuntime,
       storagePreflightService: asrStoragePreflightService,
     );
-    final qwenNativeTranscriptionService = Qwen3AsrNativeTranscriptionService();
+    // One measured guard against stereo-to-mono phase cancellation for every
+    // normalization in the ASR pipeline (see `StereoDownmixPolicy`). The
+    // probe only measures; a failed probe keeps the historical average.
+    downmixProbe = AsrStereoDownmixProbe();
+    final qwenNativeTranscriptionService = Qwen3AsrNativeTranscriptionService(
+      downmixProbe: downmixProbe,
+    );
     this.qwenNativeTranscriptionService = qwenNativeTranscriptionService;
     // Whole song in one pass: the wrapper only kicks in above 20 minutes, where
     // resuming a long inference run beats keeping the song seamless. Both
@@ -406,8 +415,9 @@ class AppServices {
       delegate: ResumableChunkedTranscriptionService(
         delegate: HighQualityTranscriptionService(
           primary: qwenNativeTranscriptionService,
-          fallback: WhisperCppTranscriptionService(),
+          fallback: WhisperCppTranscriptionService(downmixProbe: downmixProbe),
         ),
+        downmixProbe: downmixProbe,
       ),
       timings: diagnostics.timings,
     );
@@ -485,7 +495,13 @@ class AppServices {
     playbackSession: playbackSessionService,
     pathCanonicalizer: audioPathCanonicalizer,
     vocalSeparator: separateVocals
-        ? LocalProjectVocalSeparator(runtime: vocalSeparatorRuntime)
+        ? LocalProjectVocalSeparator(
+            runtime: vocalSeparatorRuntime,
+            // Process exit codes cannot prove a stem holds vocals; the audit
+            // checks the written bytes (silent, truncated, amplified, or a
+            // copy of the mix are all rejected before ASR sees them).
+            auditor: const VocalStemAuditor(),
+          )
         : null,
     // The end-to-end smoke test keeps the draft exactly as recognised.
     vocalCheck: separateVocals ? const LocalTranscriptionVocalCheck() : null,
@@ -496,7 +512,9 @@ class AppServices {
           )
         : null,
     // Listens to the sung parts before recognising in 自动检测 (D-061).
-    languageDetector: separateVocals ? WhisperSpokenLanguageDetector() : null,
+    languageDetector: separateVocals
+        ? WhisperSpokenLanguageDetector(downmixProbe: downmixProbe)
+        : null,
   );
 }
 

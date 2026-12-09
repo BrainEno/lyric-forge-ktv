@@ -8,10 +8,12 @@ import '../../domain/models/aligner_word_timing_repair.dart';
 import '../../domain/models/asr_confidence.dart';
 import '../../domain/models/qwen_decode_budget.dart';
 import '../../domain/models/qwen_recognition_context.dart';
+import '../../domain/models/stereo_downmix.dart';
 import '../../domain/models/transcription_models.dart';
 import '../../domain/services/transcription_service.dart';
 import 'asr_audio_normalization.dart';
 import 'asr_process_supervisor.dart';
+import 'asr_stereo_downmix_probe.dart';
 import 'forced_alignment_http_client.dart';
 import 'qwen_runtime_session.dart';
 
@@ -20,9 +22,11 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
     AsrProcessSupervisor? processSupervisor,
     QwenRuntimeLauncher? runtimeLauncher,
     HttpClient? httpClient,
+    AsrStereoDownmixProbe? downmixProbe,
     this.runtimeStartupTimeout = const Duration(minutes: 2),
     this.idleShutdownDelay = const Duration(minutes: 10),
   }) : _processSupervisor = processSupervisor ?? AsrProcessSupervisor(),
+       _downmixProbe = downmixProbe,
        _httpClient =
            httpClient ?? (HttpClient()..connectionTimeout = _connectTimeout) {
     _runtimeLauncher =
@@ -34,6 +38,10 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
   final StreamController<TranscriptionProgress> _progressController =
       StreamController<TranscriptionProgress>.broadcast();
   final AsrProcessSupervisor _processSupervisor;
+
+  /// Null keeps the historical `-ac 1` average; see
+  /// `StereoDownmixPolicy` for when a measurement changes the choice.
+  final AsrStereoDownmixProbe? _downmixProbe;
   late final QwenRuntimeLauncher _runtimeLauncher;
   final HttpClient _httpClient;
   final Duration runtimeStartupTimeout;
@@ -414,6 +422,16 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
     final output = File(outputPath);
     if (await output.exists()) await output.delete();
 
+    // Same guarded probe as the other adapters: measure, then downmix.
+    final probe = _downmixProbe;
+    final decision = probe == null
+        ? const StereoDownmixDecision.notProbed()
+        : await probe.decide(
+            ffmpegExecutable: executable,
+            inputPath: inputPath,
+            workDirectory: Directory(outputPath).parent.path,
+          );
+
     var succeeded = false;
     try {
       final result = await _runToolProcess(
@@ -421,6 +439,7 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
         AsrAudioNormalization.ffmpegArguments(
           inputPath: inputPath,
           outputPath: outputPath,
+          downmix: decision.mode,
         ),
         operation: 'Qwen FFmpeg 音频预处理',
         timeout: await AsrProcessTimeoutPolicy.ffmpegPreprocessingForFile(

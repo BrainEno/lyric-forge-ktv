@@ -1392,3 +1392,25 @@
 - 状态：生效（政策）；实现未开始。
 - 修订：第一批（#540）曾在 presentation 中加入 5 个英文草稿条目，违反 #442 语言契约测试（禁止 lyric presentation 中出现纯英文用户可见句子）。已移除，契约测试未放宽。英文条目待本地化资源建立并经母语者审校后再加入。
 - 来源：Issue [#442](https://github.com/BrainEno/lyric-forge-ktv/issues/442)；与 D-080 一样只涉及校对界面。
+
+## D-082 ASR 输入先测量后使用：立体声下混探针与人声 stem 审计
+
+- 日期：2026-12-09
+- 背景：完整原曲识别曾退化为单行字幕/版权样文本（样本 A，匿名）。根因调查（`docs/asr_root_cause_investigation.md`）确认两条"毒化输入"链：生产 FFmpeg `(L+R)/2` 对反相人声完全相位抵消（合成夹具实测 corr=−1 时人声能量 100% 丢失）；人声分离的验收只看 exit 0 与输出文件存在（LF_STATS 覆盖缺口时静音 stem 直入 ASR）。
+- 决定：
+  1. 归一化前先测量声道关系（`AsrStereoDownmixProbe`，8s 立体声探针，一次决策全链复用）：corr≤−0.30 或 mid<0.50·energy 时改用能量更大的单声道，理由写入 `audioDownmix` 元数据。
+  2. `stereoDownmix: auto|average|left|right` 可配置可回退；默认 average 与历史 `-ac 1` 参数逐字节一致；探针任何失败回退 average（`probe_failed`），绝不让测量成为新的失败点。
+  3. 人声 stem 以测量验收（`VocalStemAuditor`）：`format_mismatch|duration_mismatch|silent_stem|abnormal_gain|copy_of_mix` 一律失败并给出可读原因；输入文件在删除前先测量。默认下混/未注入审计器时保持历史行为（可逆）。
+  4. 断点指纹仅在 downmix≠average 时追加 `downmix=<name>`，历史断点继续可用。
+- 影响：`asr_audio_normalization.dart`、HQ 融合、whisper.cpp、Qwen、分块服务、语言探测全部接线同一探针；阈值均有注释与边界测试（`test/features/transcription/stereo_downmix/`、`vocal_separation/`）。
+- 状态：生效。
+
+## D-083 异常识别草稿只标记不删改（TranscriptSanity）
+
+- 日期：2026-12-09
+- 背景：识别质量事故中，1 行版权样文本被当作完成草稿保存，UI 无任何信号。既要暴露异常，又不得丢弃或改写识别结果（融合/校对的既有约束）。
+- 决定：
+  1. 草稿保存前评估 `TranscriptSanity`：稀疏（<45s/行且音频≥90s）、文本过短（<20 runes）、版权/字幕组字样行（≤2 行且全命中）三类信号 → `transcriptSanity` 元数据 + 保存提示"识别文本疑似异常，建议核对"。
+  2. 评估只标记，永远不删行、不改文本、不阻断保存；阈值随代码注释与测试公开。
+- 影响：`local_project_transcription_workflow.dart` 保存路径与草稿元数据；`test/features/transcription/transcript_sanity_test.dart` 覆盖阈值边界。
+- 状态：生效。

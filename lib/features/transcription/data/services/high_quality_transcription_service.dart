@@ -5,6 +5,7 @@ import '../../../lyrics/domain/models/secondary_only_suggestion.dart';
 import '../../../project/domain/models/lyric_document.dart';
 import '../../domain/models/independent_asr_evidence.dart';
 import '../../domain/models/fusion_timing_evidence.dart';
+import '../../domain/models/stereo_downmix.dart';
 import '../../domain/models/transcription_degradation.dart';
 import '../../domain/models/transcription_model_identity.dart';
 import '../../domain/models/transcription_models.dart';
@@ -12,6 +13,7 @@ import '../../domain/services/transcription_service.dart';
 import '../../domain/services/whisper_loop_arbiter.dart';
 import 'asr_audio_normalization.dart';
 import 'asr_evidence_audio_verifier.dart';
+import 'asr_stereo_downmix_probe.dart';
 import 'asr_text_comparison.dart';
 import 'asr_process_supervisor.dart';
 import 'whisper_cpp_transcription_service.dart'
@@ -48,10 +50,19 @@ class HighQualityTranscriptionService implements TranscriptionService {
   final Future<String> Function(TranscriptionRequest request)?
   sharedAudioPreparer;
 
+  /// Measures the source's channel relationship and steers the stereo-to-mono
+  /// downmix away from phase cancellation. Null keeps the historical `-ac 1`
+  /// average unconditionally (tests, and callers that pin their own policy).
+  final AsrStereoDownmixProbe? downmixProbe;
+
+  /// What the last shared-input build decided, for result metadata.
+  StereoDownmixDecision? _sharedDownmixDecision;
+
   HighQualityTranscriptionService({
     required this.primary,
     required this.fallback,
     this.sharedAudioPreparer,
+    this.downmixProbe,
     AsrProcessSupervisor? processSupervisor,
     Future<Duration> Function(String inputPath)? sharedAudioTimeoutForFile,
   }) : _processSupervisor = processSupervisor ?? AsrProcessSupervisor(),
@@ -74,6 +85,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
 
     _running = true;
     _cancelRequested = false;
+    _sharedDownmixDecision = null;
 
     try {
       // Whisper is the baseline every mode depends on. Without it there is
@@ -302,6 +314,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
             'segmentationOnlySecondary': merge.segmentationOnlySecondary,
           'fusionPolicy':
               'add_unmatched_secondary_as_low_confidence_review_lines',
+          'audioDownmix': ?_sharedDownmixDecision?.toJson(),
           kWhisperDecodingMetadataKey:
               ?fallbackResult.lyrics.metadata[kWhisperDecodingMetadataKey],
           kWhisperLoopRecoveryMetadataKey:
@@ -388,12 +401,26 @@ class HighQualityTranscriptionService implements TranscriptionService {
         '正在为双引擎生成一次共享的 16 kHz 单声道输入',
       );
 
+      // Evidence first: measure the channels so a phase-cancelled stereo
+      // source is not averaged into silence (StereoDownmixPolicy). Without a
+      // probe the historical average is kept and the metadata says so.
+      final downmixProbe = this.downmixProbe;
+      final decision = downmixProbe == null
+          ? const StereoDownmixDecision.notProbed()
+          : await downmixProbe.decide(
+              ffmpegExecutable: request.config.ffmpegExecutable,
+              inputPath: request.inputAudioPath,
+              workDirectory: outputDirectory.path,
+            );
+      _sharedDownmixDecision = decision;
+
       final timeout = await _sharedAudioTimeoutForFile(request.inputAudioPath);
       final result = await _processSupervisor.run(
         request.config.ffmpegExecutable,
         AsrAudioNormalization.ffmpegArguments(
           inputPath: request.inputAudioPath,
           outputPath: output.path,
+          downmix: decision.mode,
         ),
         timeout: timeout,
         operation: '最高质量共享音频预处理',
@@ -623,6 +650,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
           'segmentationOnlySecondary': merge.segmentationOnlySecondary,
         'fusionPolicy':
             'add_unmatched_secondary_as_low_confidence_review_lines',
+        'audioDownmix': ?_sharedDownmixDecision?.toJson(),
         if (merge.whisperLoops.isNotEmpty)
           whisperLoopArbitrationKey: merge.whisperLoops,
         'qwenRawJsonPath': qwenResult.rawJsonPath,
