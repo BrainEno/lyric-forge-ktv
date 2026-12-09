@@ -107,11 +107,17 @@ class TranscriptionQueuePanel extends StatelessWidget {
                         ? '资源正忙'
                         : state.isPaused
                         ? (state.isProcessing ? '正在暂停' : '已暂停')
-                        : (state.isProcessing ? '处理中' : '等待中'),
+                        : state.isProcessing
+                        ? '处理中'
+                        : _allDone(state)
+                        ? '已完成'
+                        : '等待中',
                     color: state.isEnvironmentBlocked
                         ? AppColors.error
                         : state.isPaused
                         ? AppColors.warning
+                        : _allDone(state)
+                        ? AppColors.success
                         : AppColors.accent,
                   ),
                 ],
@@ -317,7 +323,17 @@ class TranscriptionQueuePanel extends StatelessWidget {
     if (state.failedCount > 0 && state.queuedCount == 0) {
       return '队列已处理完毕，但仍有 ${state.failedCount} 首需要重试';
     }
+    if (_allDone(state)) {
+      return '全部 ${state.completedCount} 首歌曲已解析完成';
+    }
     return '等待后台任务启动';
+  }
+
+  bool _allDone(TranscriptionQueueSnapshot state) {
+    return !state.isProcessing &&
+        state.queuedCount == 0 &&
+        state.failedCount == 0 &&
+        state.completedCount > 0;
   }
 }
 
@@ -469,7 +485,7 @@ class _QueueItemTile extends StatelessWidget {
         ),
       ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
             width: 32,
@@ -485,41 +501,16 @@ class _QueueItemTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        item.projectName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: running
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: completed
-                              ? AppColors.textSecondary
-                              : AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      _statusLabel(item.status),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: statusColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (running) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        '${(item.progress.clamp(0.0, 1.0) * 100).round()}%',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: AppColors.textTertiary,
-                        ),
-                      ),
-                    ],
-                  ],
+                Text(
+                  item.projectName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: running ? FontWeight.w700 : FontWeight.w500,
+                    color: completed
+                        ? AppColors.textSecondary
+                        : AppColors.textPrimary,
+                  ),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -557,13 +548,35 @@ class _QueueItemTile extends StatelessWidget {
               ],
             ),
           ),
-          if (!running)
-            IconButton(
-              tooltip: '从队列移除',
-              onPressed: () => queue.remove(item.id),
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.close_rounded, size: 17),
-            ),
+          const SizedBox(width: AppSpacing.sm),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _statusLabel(item.status),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: statusColor,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (running) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '${(item.progress.clamp(0.0, 1.0) * 100).round()}%',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.textTertiary,
+                  ),
+                ),
+              ],
+              if (!running)
+                IconButton(
+                  tooltip: '从队列移除',
+                  onPressed: () => queue.remove(item.id),
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close_rounded, size: 17),
+                ),
+            ],
+          ),
         ],
       ),
     );
