@@ -1,0 +1,40 @@
+name: arena-capture-test-diag
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: write
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref }}
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format $(git ls-files '*.dart')
+      - name: Run transcription and acceptance tests with capture
+        run: |
+          set +e
+          flutter test --no-pub --reporter expanded \
+            test/features/transcription test/windows_acceptance \
+            > test-diag.txt 2>&1
+          echo "exit=$?" >> test-diag.txt
+          set -e
+      - name: Push diagnostics back
+        run: |
+          git config user.name arena-ci
+          git config user.email arena-ci@users.noreply.github.com
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'no changes to push'
+          else
+            git commit -m 'Apply dart format and record test output (diagnostic)'
+            git pull --rebase origin ${{ github.head_ref }}
+            git push origin HEAD:${{ github.head_ref }}
+          fi

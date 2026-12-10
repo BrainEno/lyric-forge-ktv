@@ -164,9 +164,7 @@ void main() {
       // Both items survive untouched: a batch running past the audio is a
       // duration mismatch surfaced through diagnostics (D-083 flag-only),
       // and the aligner-repair contract keeps such rows.
-      final words = [
-        for (final line in result.wordLines) ...line.words,
-      ];
+      final words = [for (final line in result.wordLines) ...line.words];
       expect(words.map((word) => word.text), ['way past', 'tail']);
       expect(words[0].start, const Duration(seconds: 300));
       expect(words[1].end, const Duration(seconds: 250));
