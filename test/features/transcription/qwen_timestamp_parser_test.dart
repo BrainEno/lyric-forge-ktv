@@ -18,12 +18,7 @@ void main() {
       final result = parser.parse({
         'language': 'en',
         'segments': [
-          {
-            'text': 'first line',
-            'start': 0.5,
-            'end': 3.25,
-            'confidence': 0.8,
-          },
+          {'text': 'first line', 'start': 0.5, 'end': 3.25, 'confidence': 0.8},
           {'text': 'second line', 'start': 4.0, 'end': 7.0},
         ],
       }, audioDuration: audio);
@@ -81,8 +76,10 @@ void main() {
           {'text': 'aliased', 'begin': 1, 'finish': 2},
         ],
       }, audioDuration: audio);
-      expect(viaBeginFinish.wordLines.single.startTime,
-          const Duration(seconds: 1));
+      expect(
+        viaBeginFinish.wordLines.single.startTime,
+        const Duration(seconds: 1),
+      );
     });
 
     test('empty timestamps stay empty with zero rejects', () {
@@ -191,9 +188,7 @@ void main() {
         expect(result.rejects.invertedWordSpans, 1);
         // The inverted word is normalised to zero length, kept, and placed by
         // the repair; both words survive in order with valid spans.
-        final words = [
-          for (final line in result.wordLines) ...line.words,
-        ];
+        final words = [for (final line in result.wordLines) ...line.words];
         expect(words.map((w) => w.text), ['inverted', 'next']);
         for (final line in result.wordLines) {
           expect(line.endTime >= line.startTime, isTrue);
@@ -216,14 +211,14 @@ void main() {
           ],
         }, audioDuration: audio);
 
-        final words = [
-          for (final line in result.wordLines) ...line.words,
-        ];
-        expect(
-          words.map((w) => w.text),
-          ['oh', 'oh', 'oh', 'fire', 'back'],
-          reason: 'word order and duplicates are preserved, never merged',
-        );
+        final words = [for (final line in result.wordLines) ...line.words];
+        expect(words.map((w) => w.text), [
+          'oh',
+          'oh',
+          'oh',
+          'fire',
+          'back',
+        ], reason: 'word order and duplicates are preserved, never merged');
         for (final line in result.wordLines) {
           expect(line.endTime >= line.startTime, isTrue);
           expect(line.startTime >= Duration.zero, isTrue);

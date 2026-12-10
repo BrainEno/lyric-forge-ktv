@@ -376,12 +376,10 @@ class QwenTimestampParser {
       );
     }
     if (items.isEmpty) return const [];
-    final repaired = repair
-        .repair([
-          for (final item in items)
-            AlignedWord(text: item.text, start: item.start, end: item.end),
-        ])
-        .words;
+    final repaired = repair.repair([
+      for (final item in items)
+        AlignedWord(text: item.text, start: item.start, end: item.end),
+    ]).words;
     if (repaired.length != items.length) {
       return List.unmodifiable([
         for (final item in items)
@@ -403,12 +401,10 @@ class QwenTimestampParser {
     // Word timing nested in segments is parsed by the service; here the
     // aligner's zero-length words are kept and spread out (see
     // [AlignerWordTimingRepair]).
-    final repaired = repair
-        .repair([
-          for (final item in items)
-            AlignedWord(text: item.text, start: item.start, end: item.end),
-        ])
-        .words;
+    final repaired = repair.repair([
+      for (final item in items)
+        AlignedWord(text: item.text, start: item.start, end: item.end),
+    ]).words;
     // The repair keeps every non-blank word in order, and parsing already
     // dropped blank ones, so the lists line up one to one.
     final tokens = repaired.length == items.length
@@ -430,9 +426,7 @@ class QwenTimestampParser {
     void flush() {
       if (buffer.isEmpty) return;
 
-      final text = _joinTokens([
-        for (final token in buffer) token.text,
-      ]);
+      final text = _joinTokens([for (final token in buffer) token.text]);
       if (text.isEmpty) {
         buffer.clear();
         return;
@@ -486,9 +480,7 @@ class QwenTimestampParser {
         final previous = buffer.last;
         final gap = token.start - previous.end;
         final lineDuration = previous.end - buffer.first.start;
-        final currentText = _joinTokens([
-          for (final item in buffer) item.text,
-        ]);
+        final currentText = _joinTokens([for (final item in buffer) item.text]);
 
         if (gap >= const Duration(milliseconds: 650) ||
             lineDuration >= const Duration(seconds: 7) ||

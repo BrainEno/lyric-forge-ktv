@@ -196,7 +196,8 @@ void main() {
         } else {
           evidence['separation'] = {
             'status': 'NOT_RUN',
-            'reason': 'separator bundle not configured '
+            'reason':
+                'separator bundle not configured '
                 '(set LYRIC_FORGE_SEPARATOR_EXE and LYRIC_FORGE_SEPARATOR_MODEL)',
           };
           evidence['stem-audit'] = {
@@ -334,7 +335,8 @@ void main() {
         evidence['directml'] = _directmlRow(evidence);
         evidence['cpu-comparison'] = {
           'status': 'NOT_RUN',
-          'reason': 'serial CPU/DML comparison runs in the driver diagnostics '
+          'reason':
+              'serial CPU/DML comparison runs in the driver diagnostics '
               'mode (scripts/windows_real_song_acceptance.ps1), never '
               'concurrently with this session',
         };
@@ -494,7 +496,8 @@ Future<_SeparationChainRows> _runSeparationChain({
       if (outcome.detail != null) 'detail': outcome.detail,
       if (outcome.stats != null) 'stats': outcome.stats!.toJson(),
     };
-    final auditReject = outcome.failure == VocalSeparationFailure.silentStem ||
+    final auditReject =
+        outcome.failure == VocalSeparationFailure.silentStem ||
         outcome.failure == VocalSeparationFailure.invalidOutput;
     rows['stem-audit'] = usableStem
         ? {
@@ -508,13 +511,15 @@ Future<_SeparationChainRows> _runSeparationChain({
                   'status': 'PASS',
                   'ok': false,
                   'reason': outcome.detail ?? outcome.failure!.name,
-                  'note': 'the production audit rejected the stem '
+                  'note':
+                      'the production audit rejected the stem '
                       '(e.g. abnormal_gain/silent_stem); ASR falls back to '
                       'the original mix',
                 }
               : {
                   'status': 'NOT_RUN',
-                  'reason': 'no measurable stems were produced '
+                  'reason':
+                      'no measurable stems were produced '
                       '(${outcome.failure?.name ?? outcome.status.name})',
                 });
     rows['fallback'] = usableStem
@@ -522,7 +527,8 @@ Future<_SeparationChainRows> _runSeparationChain({
         : {
             'status': 'PASS',
             'triggered': true,
-            'reason': outcome.detail ??
+            'reason':
+                outcome.detail ??
                 outcome.failure?.name ??
                 outcome.skipReason?.name ??
                 outcome.status.name,
@@ -555,7 +561,8 @@ Map<String, Object?> _directmlRow(Map<String, Object?> evidence) {
     if (provider == 'dml') {
       return {
         'status': 'PASS',
-        'note': 'separation completed on the DirectML provider; '
+        'note':
+            'separation completed on the DirectML provider; '
             'numeric verdicts live in the stem-audit and separation rows',
         'provider': provider,
         'providerFallbacks': separation['providerFallbacks'],
@@ -582,7 +589,8 @@ Map<String, Object?> _cerWerRow({
   if (referencePath == null || referencePath.trim().isEmpty) {
     return {
       'status': 'NOT_AVAILABLE',
-      'reason': 'CER/WER requires hand-verified reference lyrics; '
+      'reason':
+          'CER/WER requires hand-verified reference lyrics; '
           'set LYRIC_FORGE_REFERENCE_LYRICS to compute them',
     };
   }
@@ -598,7 +606,8 @@ Map<String, Object?> _cerWerRow({
     'status': 'NOT_RUN',
     'referenceProvided': true,
     'recognizedLineCount': recognizedLineCount,
-    'note': 'reference present; compute locally with '
+    'note':
+        'reference present; compute locally with '
         'tools/asr_audio_probe.py cer before publishing numbers',
   };
 }
@@ -637,19 +646,12 @@ class _EnvVocalSeparatorRuntime implements VocalSeparatorRuntime {
     // with '/'-separated segments, so express the model's location relative
     // to the executable's directory (same-drive assumption; a cross-drive
     // bundle fails separation with a recorded outcome instead of crashing).
-    final from = File(executable)
-        .parent
-        .absolute
-        .uri
-        .pathSegments
+    final from = File(executable).parent.absolute.uri.pathSegments
         .where((segment) => segment.isNotEmpty)
         .toList();
-    final to = File(model)
-        .absolute
-        .uri
-        .pathSegments
-        .where((segment) => segment.isNotEmpty)
-        .toList();
+    final to = File(
+      model,
+    ).absolute.uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
     var common = 0;
     while (common < from.length &&
         common < to.length &&
