@@ -197,7 +197,9 @@ class QwenTimestampParser {
       final start = _readSeconds(
         item['start'] ?? item['start_time'] ?? item['begin'],
       );
-      final end = _readSeconds(item['end'] ?? item['end_time'] ?? item['finish']);
+      final end = _readSeconds(
+        item['end'] ?? item['end_time'] ?? item['finish'],
+      );
       if (start == null || end == null) {
         missingTime++;
         return null;
@@ -361,7 +363,9 @@ class QwenTimestampParser {
       final start = _readSeconds(
         item['start'] ?? item['start_time'] ?? item['begin'],
       );
-      final end = _readSeconds(item['end'] ?? item['end_time'] ?? item['finish']);
+      final end = _readSeconds(
+        item['end'] ?? item['end_time'] ?? item['finish'],
+      );
       if (start == null || end == null || start < 0 || end < 0) continue;
       items.add(
         _Item(
@@ -417,6 +421,7 @@ class QwenTimestampParser {
                 start: repaired[index].start,
                 end: repaired[index].end,
                 confidence: items[index].confidence,
+                source: items[index].source,
               ),
           ]
         : items;

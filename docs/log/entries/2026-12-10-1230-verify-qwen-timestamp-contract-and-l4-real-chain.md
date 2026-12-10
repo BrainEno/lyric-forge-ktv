@@ -1,4 +1,4 @@
-# 2026-12-10 12:30 — Verify the Qwen timestamp contract and harden the L4 real-song chain
+# [2026-12-10 12:30] Verify the Qwen timestamp contract and harden the L4 real-song chain
 
 - Scope: Phase-2 acceptance closure on the arena branch after main sync
   (`82dc959`): (A) sample identity and stage-duration tooling for the

@@ -595,11 +595,11 @@ Map<String, Object?> _cerWerRow({
   }
   // The computation itself stays local; only the counts leave this function.
   return {
-    'status': 'PENDING_LOCAL_COMPUTATION',
+    'status': 'NOT_RUN',
     'referenceProvided': true,
     'recognizedLineCount': recognizedLineCount,
-    'note': 'compare locally with scripts/windows_real_song_acceptance.ps1 '
-        '-ReferenceLyrics; numbers are reported there',
+    'note': 'reference present; compute locally with '
+        'tools/asr_audio_probe.py cer before publishing numbers',
   };
 }
 

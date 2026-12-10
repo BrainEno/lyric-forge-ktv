@@ -39,8 +39,11 @@ void main() {
       // Confidence values <= 1 are fractions of 100.
       expect(first.confidence, 80);
       final second = result.segmentLines[1];
-      expect(second.confidenceSource, isNot('model'),
-          reason: 'a missing score must stay visibly missing, not fake');
+      expect(
+        second.confidenceSource.name,
+        isNot('model'),
+        reason: 'a missing score must stay visibly missing, not fake',
+      );
       expect(result.rejects.toJson().values, everyElement(0));
     });
 
@@ -169,72 +172,80 @@ void main() {
       expect(result.rejects.clampedEnds, 1);
     });
 
-    test('inverted start/end is repaired at word level, dropped at segment level',
-        () {
-      final result = parser.parse({
-        'segments': [
-          {'text': 'inverted row', 'start': 5.0, 'end': 3.0},
-          {'text': 'zero row', 'start': 2.0, 'end': 2.0},
-        ],
-        'words': [
-          {'text': 'inverted', 'start': 5.0, 'end': 3.0},
-          {'text': 'next', 'start': 6.0, 'end': 6.5},
-        ],
-      }, audioDuration: audio);
+    test(
+      'inverted start/end is repaired at word level, dropped at segment level',
+      () {
+        final result = parser.parse({
+          'segments': [
+            {'text': 'inverted row', 'start': 5.0, 'end': 3.0},
+            {'text': 'zero row', 'start': 2.0, 'end': 2.0},
+          ],
+          'words': [
+            {'text': 'inverted', 'start': 5.0, 'end': 3.0},
+            {'text': 'next', 'start': 6.0, 'end': 6.5},
+          ],
+        }, audioDuration: audio);
 
-      expect(result.segmentLines, isEmpty);
-      expect(result.rejects.emptySpan, 2);
-      expect(result.rejects.invertedWordSpans, 1);
-      // The inverted word is normalised to zero length, kept, and placed by
-      // the repair; both words survive in order with valid spans.
-      final words = [
-        for (final line in result.wordLines) ...line.words,
-      ];
-      expect(words.map((w) => w.text), ['inverted', 'next']);
-      for (final line in result.wordLines) {
-        expect(line.endTime >= line.startTime, isTrue);
-      }
-    });
+        expect(result.segmentLines, isEmpty);
+        expect(result.rejects.emptySpan, 2);
+        expect(result.rejects.invertedWordSpans, 1);
+        // The inverted word is normalised to zero length, kept, and placed by
+        // the repair; both words survive in order with valid spans.
+        final words = [
+          for (final line in result.wordLines) ...line.words,
+        ];
+        expect(words.map((w) => w.text), ['inverted', 'next']);
+        for (final line in result.wordLines) {
+          expect(line.endTime >= line.startTime, isTrue);
+        }
+      },
+    );
 
-    test('duplicated and non-monotonic sequences never publish invalid spans',
-        () {
-      final result = parser.parse({
-        'words': [
-          // A repeated chant: many words piled at one instant.
-          {'text': 'oh', 'start': 10.0, 'end': 10.0},
-          {'text': 'oh', 'start': 10.0, 'end': 10.0},
-          {'text': 'oh', 'start': 10.0, 'end': 10.0},
-          {'text': 'fire', 'start': 10.0, 'end': 12.0},
-          // Then a non-monotonic step backwards.
-          {'text': 'back', 'start': 8.0, 'end': 9.0},
-        ],
-      }, audioDuration: audio);
+    test(
+      'duplicated and non-monotonic sequences never publish invalid spans',
+      () {
+        final result = parser.parse({
+          'words': [
+            // A repeated chant: many words piled at one instant.
+            {'text': 'oh', 'start': 10.0, 'end': 10.0},
+            {'text': 'oh', 'start': 10.0, 'end': 10.0},
+            {'text': 'oh', 'start': 10.0, 'end': 10.0},
+            {'text': 'fire', 'start': 10.0, 'end': 12.0},
+            // Then a non-monotonic step backwards.
+            {'text': 'back', 'start': 8.0, 'end': 9.0},
+          ],
+        }, audioDuration: audio);
 
-      final words = [
-        for (final line in result.wordLines) ...line.words,
-      ];
-      expect(words.map((w) => w.text), ['oh', 'oh', 'oh', 'fire', 'back'],
-          reason: 'word order and duplicates are preserved, never merged');
-      for (final line in result.wordLines) {
-        expect(line.endTime >= line.startTime, isTrue,
-            reason: 'a row must never end before it starts');
-        expect(line.startTime >= Duration.zero, isTrue);
-      }
-    });
+        final words = [
+          for (final line in result.wordLines) ...line.words,
+        ];
+        expect(
+          words.map((w) => w.text),
+          ['oh', 'oh', 'oh', 'fire', 'back'],
+          reason: 'word order and duplicates are preserved, never merged',
+        );
+        for (final line in result.wordLines) {
+          expect(line.endTime >= line.startTime, isTrue);
+          expect(line.startTime >= Duration.zero, isTrue);
+        }
+      },
+    );
 
-    test('milliseconds read as seconds are rejected loudly, not reinterpreted',
-        () {
-      final result = parser.parse({
-        'words': [
-          {'text': 'ms one', 'start': 0, 'end': 1200}, // 1200 "seconds"
-          {'text': 'ms two', 'start': 1300, 'end': 2500},
-        ],
-      }, audioDuration: audio);
+    test(
+      'milliseconds read as seconds are rejected loudly, not reinterpreted',
+      () {
+        final result = parser.parse({
+          'words': [
+            {'text': 'ms one', 'start': 0, 'end': 1200}, // 1200 "seconds"
+            {'text': 'ms two', 'start': 1300, 'end': 2500},
+          ],
+        }, audioDuration: audio);
 
-      expect(result.unitSuspect, isTrue);
-      expect(result.preferredLines, isEmpty);
-      expect(result.rejects.unitMismatch, 2);
-    });
+        expect(result.unitSuspect, isTrue);
+        expect(result.preferredLines, isEmpty);
+        expect(result.rejects.unitMismatch, 2);
+      },
+    );
 
     test('seconds that merely reach the end are not unit-suspect', () {
       final result = parser.parse({
@@ -248,26 +259,28 @@ void main() {
   });
 
   group('QwenTimestampParser downstream business behaviour', () {
-    test('nested word timings in segment rows survive for karaoke consumers',
-        () {
-      final result = parser.parse({
-        'segments': [
-          {
-            'text': 'two words',
-            'start': 1.0,
-            'end': 3.0,
-            'words': [
-              {'text': 'two', 'start': 1.0, 'end': 1.9},
-              {'text': 'words', 'start': 2.0, 'end': 3.0},
-            ],
-          },
-        ],
-      }, audioDuration: audio);
+    test(
+      'nested word timings in segment rows survive for karaoke consumers',
+      () {
+        final result = parser.parse({
+          'segments': [
+            {
+              'text': 'two words',
+              'start': 1.0,
+              'end': 3.0,
+              'words': [
+                {'text': 'two', 'start': 1.0, 'end': 1.9},
+                {'text': 'words', 'start': 2.0, 'end': 3.0},
+              ],
+            },
+          ],
+        }, audioDuration: audio);
 
-      final line = result.segmentLines.single;
-      expect(line.words.map((w) => w.text), ['two', 'words']);
-      expect(line.words.last.endTime, const Duration(seconds: 3));
-    });
+        final line = result.segmentLines.single;
+        expect(line.words.map((w) => w.text), ['two', 'words']);
+        expect(line.words.last.endTime, const Duration(seconds: 3));
+      },
+    );
 
     test('grouping boundaries: phrase end and line length split rows', () {
       final result = parser.parse({
@@ -276,8 +289,11 @@ void main() {
           {'text': 'then', 'start': 1.5, 'end': 1.8},
         ],
       }, audioDuration: audio);
-      expect(result.wordLines, hasLength(2),
-          reason: 'a phrase-final word closes the line');
+      expect(
+        result.wordLines,
+        hasLength(2),
+        reason: 'a phrase-final word closes the line',
+      );
     });
 
     test('diagnostics are published in machine-readable form', () {
@@ -295,25 +311,28 @@ void main() {
       expect(rejects['missingTime'], 1);
     });
 
-    test('schema separation: aligner envelopes are recognition input, not the aligner contract', () {
-      // The ForcedAligner (/v1/align) is consumed by ForcedAlignmentHttpClient,
-      // which hard-fails on negative intervals and unordered spans with
-      // microsecond precision. Recognition timestamps are consumed here with
-      // counted rejects at millisecond precision. The two policies must stay
-      // separate; this test pins the recognition side of that boundary.
-      final alignerShaped = {
-        'words': [
-          {'text': 'given', 'start_time': 1.0, 'end_time': 1.5},
-          {'text': 'text', 'start_time': 0.5, 'end_time': 1.0}, // unordered
-        ],
-      };
-      final result = parser.parse(alignerShaped, audioDuration: audio);
-      // Shared aliases parse, but the recognition pipeline keeps the words
-      // in order and publishes valid spans instead of throwing.
-      expect(result.wordLines, isNotEmpty);
-      for (final line in result.wordLines) {
-        expect(line.endTime >= line.startTime, isTrue);
-      }
-    });
+    test(
+      'schema separation: aligner envelopes are recognition input, not the aligner contract',
+      () {
+        // The ForcedAligner (/v1/align) is consumed by ForcedAlignmentHttpClient,
+        // which hard-fails on negative intervals and unordered spans with
+        // microsecond precision. Recognition timestamps are consumed here with
+        // counted rejects at millisecond precision. The two policies must stay
+        // separate; this test pins the recognition side of that boundary.
+        final alignerShaped = {
+          'words': [
+            {'text': 'given', 'start_time': 1.0, 'end_time': 1.5},
+            {'text': 'text', 'start_time': 0.5, 'end_time': 1.0}, // unordered
+          ],
+        };
+        final result = parser.parse(alignerShaped, audioDuration: audio);
+        // Shared aliases parse, but the recognition pipeline keeps the words
+        // in order and publishes valid spans instead of throwing.
+        expect(result.wordLines, isNotEmpty);
+        for (final line in result.wordLines) {
+          expect(line.endTime >= line.startTime, isTrue);
+        }
+      },
+    );
   });
 }
