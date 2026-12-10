@@ -223,7 +223,6 @@ class QwenTimestampParser {
       }
       final startMs = (start * 1000).round();
       var endMs = (end * 1000).round();
-      var endMs = (endSeconds * 1000).round();
       if (segment && endMs <= startMs) {
         emptySpan++;
         return null;
