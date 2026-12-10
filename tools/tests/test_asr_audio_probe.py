@@ -12,9 +12,11 @@ Pure stdlib; exits non-zero on the first failed check.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -126,6 +128,38 @@ class StemContractTests(unittest.TestCase):
             "Args", (), {"input": self.mix_path, "stem_dir": self.stem_dir, "log": None}
         )()
         return probe.command_check_stems(args)
+
+    def run_check_cli(self):
+        script = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "asr_audio_probe.py")
+        )
+        return subprocess.run(
+            [sys.executable, script, "check-stems", self.mix_path, self.stem_dir],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_check_stems_cli_exit_code_tracks_contract(self):
+        write_stereo_wav(
+            os.path.join(self.stem_dir, "vocals.wav"),
+            zip(tone(220, 0.2, 1.0), tone(220, 0.2, 1.0)),
+        )
+        write_stereo_wav(
+            os.path.join(self.stem_dir, "accompaniment.wav"),
+            zip(tone(220, 0.3, 1.0), tone(220, 0.3, 1.0)),
+        )
+        passed = self.run_check_cli()
+        self.assertEqual(passed.returncode, 0, passed.stdout + passed.stderr)
+        self.assertTrue(json.loads(passed.stdout)["ok"])
+
+        write_stereo_wav(
+            os.path.join(self.stem_dir, "vocals.wav"),
+            zip([0.0] * 44100, [0.0] * 44100),
+        )
+        failed = self.run_check_cli()
+        self.assertEqual(failed.returncode, 1, failed.stdout + failed.stderr)
+        self.assertFalse(json.loads(failed.stdout)["ok"])
 
     def test_good_stem_passes(self):
         write_stereo_wav(
