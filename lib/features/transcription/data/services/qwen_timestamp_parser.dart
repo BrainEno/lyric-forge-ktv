@@ -305,9 +305,7 @@ class QwenTimestampParser {
     final segments = readLevel(segmentCandidates, segment: true);
     final words = readLevel(wordCandidates, segment: false);
 
-    final segmentLines = [
-      for (final item in segments) _segmentLine(item),
-    ];
+    final segmentLines = [for (final item in segments) _segmentLine(item)];
     final wordLines = _groupWords(words);
 
     return QwenTimestampParseResult(

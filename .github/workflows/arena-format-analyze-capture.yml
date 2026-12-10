@@ -1,0 +1,50 @@
+name: arena-format-analyze-capture
+
+# Temporary diagnostic capture for the arena branch: run the analyzer on the
+# phase-2 changed Dart files and apply `dart format`, then publish both as an
+# artifact so the exact diagnostics and formatter output can be reviewed.
+# Deleted before the PR is finalized.
+
+on: pull_request
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-flutter
+        with:
+          resolve-packages: "true"
+
+      - name: Analyze changed files (full output)
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-pub --no-fatal-infos \
+            lib/features/transcription/data/services/qwen_timestamp_parser.dart \
+            lib/features/transcription/data/services/qwen3_asr_native_transcription_service.dart \
+            test/features/transcription/qwen_timestamp_parser_test.dart \
+            test/windows_acceptance/real_song_acceptance_test.dart \
+            > analyze.txt 2>&1
+          echo "analyze exit: $?" >> analyze.txt
+
+      - name: Apply dart format and capture the patch
+        shell: bash
+        run: |
+          dart format \
+            lib/features/transcription/data/services/qwen_timestamp_parser.dart \
+            lib/features/transcription/data/services/qwen3_asr_native_transcription_service.dart \
+            test/features/transcription/qwen_timestamp_parser_test.dart \
+            test/windows_acceptance/real_song_acceptance_test.dart
+          git diff > format.patch
+          git diff --stat > format-stat.txt
+
+      - name: Upload diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: dart-diagnostics
+          path: |
+            analyze.txt
+            format.patch
+            format-stat.txt
