@@ -1,11 +1,14 @@
 name: arena-format-analyze-capture
 
 # Temporary diagnostic capture for the arena branch: run the analyzer on the
-# phase-2 changed Dart files and apply `dart format`, then publish both as an
-# artifact so the exact diagnostics and formatter output can be reviewed.
-# Deleted before the PR is finalized.
+# phase-2 changed Dart files, apply `dart format`, and push the results back
+# to the branch as a commit (artifact download endpoints are unreachable from
+# this environment). Deleted before the PR is finalized.
 
 on: pull_request
+
+permissions:
+  contents: write
 
 jobs:
   capture:
@@ -13,6 +16,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
       - uses: ./.github/actions/setup-flutter
         with:
           resolve-packages: "true"
@@ -26,10 +31,10 @@ jobs:
             lib/features/transcription/data/services/qwen3_asr_native_transcription_service.dart \
             test/features/transcription/qwen_timestamp_parser_test.dart \
             test/windows_acceptance/real_song_acceptance_test.dart \
-            > analyze.txt 2>&1
-          echo "analyze exit: $?" >> analyze.txt
+            > analyze-diag.txt 2>&1
+          echo "analyze exit: $?" >> analyze-diag.txt
 
-      - name: Apply dart format and capture the patch
+      - name: Apply dart format and push both results back
         shell: bash
         run: |
           dart format \
@@ -37,14 +42,13 @@ jobs:
             lib/features/transcription/data/services/qwen3_asr_native_transcription_service.dart \
             test/features/transcription/qwen_timestamp_parser_test.dart \
             test/windows_acceptance/real_song_acceptance_test.dart
-          git diff > format.patch
-          git diff --stat > format-stat.txt
-
-      - name: Upload diagnostics
-        uses: actions/upload-artifact@v4
-        with:
-          name: dart-diagnostics
-          path: |
-            analyze.txt
-            format.patch
-            format-stat.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "no changes to push"
+            exit 0
+          fi
+          git commit -m "Apply dart format and record analyzer output (diagnostic)"
+          git pull --rebase origin ${{ github.head_ref }}
+          git push origin HEAD:${{ github.head_ref }}
