@@ -53,10 +53,10 @@
   - `python3 -m unittest discover -s tools/tests -p "test_*.py"` => 24
     tests passed (2 FFmpeg-conditional skips) on this machine.
   - Dart changes run through CI (`flutter analyze --no-pub
-    --no-fatal-infos`, full `flutter test`): all green on the final
-    branch head — Flutter Quality Gate run 48481585562 (5m40s),
-    ASR audio regression validation run 48481585537 (dart-asr-regression
-    2m0s, python-audio-probe 44s).
+    --no-fatal-infos`, full `flutter test`): all green on branch head
+    2d377a1 — Flutter Quality Gate run 48503303995 (5m58s), ASR audio
+    regression validation run 48503304030 (dart-asr-regression 2m15s,
+    python-audio-probe 47s).
   - Windows L4, DirectML CPU comparison, and the sample-identity check are
     NOT_RUN here (no Windows/GPU/real song in the sandbox) and are marked
     so in the report; the GUI real-E2E numbers in the report are the

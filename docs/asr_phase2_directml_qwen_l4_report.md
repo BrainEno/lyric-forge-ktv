@@ -157,10 +157,10 @@ timeline 工具）尚未在 Windows 实跑**——结果行已按五态如实置
 
 - Python（本地真实执行）：`tools/tests/` 全部 **24 通过**（2 项 FFmpeg 条件跳过）：
   音频探针 12 + check-stems 契约（含错误路径）+ CER 4 项 + timeline 5 项。
-- Dart（CI，最终分支头全绿）：`qwen_timestamp_parser_test.dart` 九类矩阵 +
-  既有全量套件。Flutter Quality Gate run 48481585562（5m40s）；ASR audio
-  regression validation run 48481585537（dart-asr-regression 2m0s、
-  python-audio-probe 44s）。
+- Dart（CI 全绿，分支头 `2d377a1`）：`qwen_timestamp_parser_test.dart` 九类
+  矩阵 + 既有全量套件。Flutter Quality Gate run 48503303995（5m58s）；ASR
+  audio regression validation run 48503304030（dart-asr-regression 2m15s、
+  python-audio-probe 47s）。
 - 未运行的测试绝不写 PASS：Windows L4/DirectML 数值诊断如实为 NOT_RUN。
 
 ## 9. 修改文件清单与理由
