@@ -96,10 +96,12 @@ RAM<4GB 拒绝推理。拿到 CPU↔DML 数值差即为根因定位的直接证�
   （对齐 `whisper_json_transcript_parser` 仓库范式）：秒单位契约、别名表
   （`text|word`、`start|start_time|begin`、`end|end_time|finish`、
   `confidence|score|probability|p`）、优先级（segment 源 / word 源）、
-  **显式拒绝计数**（缺字段/错类型/负时间/空段/倒置/越界/单位错），
-  拒绝计数随识别元数据 `qwenTimestampSchema` 发布，绝不静默丢弃或默认值。
+  **显式诊断计数**（缺字段/错类型/负时间/空段/倒置/越界/单位错），
+  诊断计数随识别元数据 `qwenTimestampSchema` 发布，绝不静默丢弃或默认值。
 - 修复两个确认缺陷：① 负 start/end（end>start 时）原样泄漏为行；
-  ② 非单调词序会生成 `end<start` 的行。现均被拒绝/钳位，行跨度恒有效。
+  ② 非单调词序会生成 `end<start` 的行。负时间被拒绝并计数，倒置被
+  归一化并计数，行跨度恒有效。超音频时长的项**保留不改、仅计数**（D-083
+  只标记原则），供下游展示，不做静默丢弃或钳位。
 - 单位防护：已知音频时长时，批次出现 ms-当-s 特征（任一 end > 10×时长）
   → 整批拒绝并计 `unitMismatch`，**不静默换算**（防"宽松 dynamic 掩盖错误"）。
 - **与 ForcedAligner schema 不混用**：`/v1/align` 由
@@ -163,7 +165,7 @@ timeline 工具）尚未在 Windows 实跑**——结果行已按五态如实置
 
 | 文件 | 理由 |
 | --- | --- |
-| `lib/.../qwen_timestamp_parser.dart`（新） | 显式 schema adapter：契约、拒绝计数、单位防护、边界钳位 |
+| `lib/.../qwen_timestamp_parser.dart`（新） | 显式 schema adapter：契约、诊断计数、单位防护、越界标记（保留不改） |
 | `lib/.../qwen3_asr_native_transcription_service.dart` | 解析逻辑委托 parser；发布 `qwenTimestampSchema` 诊断元数据 |
 | `test/features/transcription/qwen_timestamp_parser_test.dart`（新） | fixture 矩阵 9 类 + 下游业务验证 |
 | `test/windows_acceptance/real_song_acceptance_test.dart` | 真实链模式；唯一临时目录；五态证据行；CER NOT_AVAILABLE 契约 |

@@ -39,7 +39,7 @@ void main() {
         isNot('model'),
         reason: 'a missing score must stay visibly missing, not fake',
       );
-      expect(result.rejects.toJson().values, everyElement(0));
+      expect(result.diagnostics.toJson().values, everyElement(0));
     });
 
     test('normal word-level JSON groups words into lines downstream', () {
@@ -94,7 +94,7 @@ void main() {
         final result = parser.parse(response, audioDuration: audio);
         expect(result.preferredLines, isEmpty);
         expect(result.unitSuspect, isFalse);
-        expect(result.rejects.toJson().values, everyElement(0));
+        expect(result.diagnostics.toJson().values, everyElement(0));
       }
     });
 
@@ -111,9 +111,9 @@ void main() {
 
       expect(result.wordLines, hasLength(1));
       expect(result.wordLines.single.text, 'good');
-      expect(result.rejects.missingTime, 2);
-      expect(result.rejects.blankText, 2);
-      expect(result.rejects.negativeTime, 0);
+      expect(result.diagnostics.missingTime, 2);
+      expect(result.diagnostics.blankText, 2);
+      expect(result.diagnostics.negativeTime, 0);
     });
 
     test('wrong value types are rejected and counted', () {
@@ -129,8 +129,8 @@ void main() {
 
       expect(result.wordLines, hasLength(1));
       expect(result.wordLines.single.text, 'numeric string ok');
-      expect(result.rejects.missingTime, 3);
-      expect(result.rejects.notAnObject, 1);
+      expect(result.diagnostics.missingTime, 3);
+      expect(result.diagnostics.notAnObject, 1);
     });
 
     test('negative times are rejected at both levels', () {
@@ -148,25 +148,32 @@ void main() {
       expect(result.segmentLines, isEmpty);
       expect(result.wordLines, hasLength(1));
       expect(result.wordLines.single.text, 'ok');
-      expect(result.rejects.negativeTime, 3);
+      expect(result.diagnostics.negativeTime, 3);
     });
 
-    test('items beyond the audio are rejected, ends are clamped', () {
+    test('items beyond the audio are kept and counted', () {
       final result = parser.parse({
         'words': [
           // Starts 55s after the 244.9s audio ended.
           {'text': 'way past', 'start': 300.0, 'end': 305.0},
-          // Ends past the audio: clamped to the duration.
+          // Ends past the audio: kept unchanged, counted too.
           {'text': 'tail', 'start': 240.0, 'end': 250.0},
         ],
       }, audioDuration: audio);
 
+      // Both items survive untouched: a batch running past the audio is a
+      // duration mismatch surfaced through diagnostics (D-083 flag-only),
+      // and the aligner-repair contract keeps such rows.
+      final words = [
+        for (final line in result.wordLines) ...line.words,
+      ];
+      expect(words.map((word) => word.text), ['way past', 'tail']);
+      expect(words[0].start, const Duration(seconds: 300));
+      expect(words[1].end, const Duration(seconds: 250));
+      expect(result.diagnostics.startsBeyondAudio, 1);
+      expect(result.diagnostics.endsBeyondAudio, 2);
       expect(result.wordLines, hasLength(1));
-      final tail = result.wordLines.single;
-      expect(tail.text, 'tail');
-      expect(tail.endTime, audio);
-      expect(result.rejects.outOfRange, 1);
-      expect(result.rejects.clampedEnds, 1);
+      expect(result.wordLines.single.endTime, const Duration(seconds: 305));
     });
 
     test(
@@ -184,8 +191,8 @@ void main() {
         }, audioDuration: audio);
 
         expect(result.segmentLines, isEmpty);
-        expect(result.rejects.emptySpan, 2);
-        expect(result.rejects.invertedWordSpans, 1);
+        expect(result.diagnostics.emptySpan, 2);
+        expect(result.diagnostics.invertedWordSpans, 1);
         // The inverted word is normalised to zero length, kept, and placed by
         // the repair; both words survive in order with valid spans.
         final words = [for (final line in result.wordLines) ...line.words];
@@ -238,7 +245,7 @@ void main() {
 
         expect(result.unitSuspect, isTrue);
         expect(result.preferredLines, isEmpty);
-        expect(result.rejects.unitMismatch, 2);
+        expect(result.diagnostics.unitMismatch, 2);
       },
     );
 
@@ -300,10 +307,10 @@ void main() {
       }, audioDuration: audio);
       final json = result.toJson();
       expect(json['unitSuspect'], isFalse);
-      expect(json['rejects'], isA<Map<String, Object?>>());
-      final rejects = json['rejects']! as Map<String, Object?>;
-      expect(rejects['negativeTime'], 1);
-      expect(rejects['missingTime'], 1);
+      expect(json['diagnostics'], isA<Map<String, Object?>>());
+      final diagnostics = json['diagnostics']! as Map<String, Object?>;
+      expect(diagnostics['negativeTime'], 1);
+      expect(diagnostics['missingTime'], 1);
     });
 
     test(

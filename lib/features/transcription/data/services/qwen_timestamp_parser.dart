@@ -2,12 +2,13 @@ import '../../../project/domain/models/lyric_document.dart';
 import '../../domain/models/aligner_word_timing_repair.dart';
 import '../../domain/models/asr_confidence.dart';
 
-/// Everything the timestamp contract rejected, counted instead of silently
-/// dropped. The recognition metadata publishes these numbers so a schema
-/// drift (wrong key, wrong unit, negative times) stays visible instead of
+/// Everything the timestamp contract rejected or flagged, counted instead
+/// of silently dropped or altered. The recognition metadata publishes these
+/// numbers so a schema drift (wrong key, wrong unit, negative times) stays
+/// visible instead of
 /// turning into plausible-looking lyric rows.
-class QwenTimestampRejects {
-  const QwenTimestampRejects({
+class QwenTimestampDiagnostics {
+  const QwenTimestampDiagnostics({
     this.notAnObject = 0,
     this.blankText = 0,
     this.missingTime = 0,
@@ -15,8 +16,8 @@ class QwenTimestampRejects {
     this.emptySpan = 0,
     this.invertedWordSpans = 0,
     this.zeroLengthWords = 0,
-    this.outOfRange = 0,
-    this.clampedEnds = 0,
+    this.startsBeyondAudio = 0,
+    this.endsBeyondAudio = 0,
     this.unitMismatch = 0,
   });
 
@@ -43,10 +44,12 @@ class QwenTimestampRejects {
   final int zeroLengthWords;
 
   /// Items that started after the audio ended (audio duration known).
-  final int outOfRange;
+  /// Kept in the rows and counted here; never dropped silently.
+  final int startsBeyondAudio;
 
-  /// Word ends clamped to the audio duration (audio duration known).
-  final int clampedEnds;
+  /// Items whose end ran past the audio (audio duration known). Kept
+  /// unchanged and counted here; never clamped silently.
+  final int endsBeyondAudio;
 
   /// Items rejected because the whole batch looked like another time unit
   /// (see [QwenTimestampParser] for the detection rule).
@@ -60,13 +63,13 @@ class QwenTimestampRejects {
     'emptySpan': emptySpan,
     'invertedWordSpans': invertedWordSpans,
     'zeroLengthWords': zeroLengthWords,
-    'outOfRange': outOfRange,
-    'clampedEnds': clampedEnds,
+    'startsBeyondAudio': startsBeyondAudio,
+    'endsBeyondAudio': endsBeyondAudio,
     'unitMismatch': unitMismatch,
   };
 
   @override
-  String toString() => 'QwenTimestampRejects(${toJson()})';
+  String toString() => 'QwenTimestampDiagnostics(${toJson()})';
 }
 
 /// The result of one parse: lyric rows plus the contract diagnostics.
@@ -74,7 +77,7 @@ class QwenTimestampParseResult {
   const QwenTimestampParseResult({
     required this.segmentLines,
     required this.wordLines,
-    required this.rejects,
+    required this.diagnostics,
     required this.unitSuspect,
     required this.inputSegmentItems,
     required this.inputWordItems,
@@ -86,7 +89,7 @@ class QwenTimestampParseResult {
   /// Rows grouped from word-level timestamp items.
   final List<LyricLine> wordLines;
 
-  final QwenTimestampRejects rejects;
+  final QwenTimestampDiagnostics diagnostics;
 
   /// True when the batch looked like milliseconds read as seconds; no rows
   /// are produced from such a batch, so the caller falls back to plain text
@@ -107,7 +110,7 @@ class QwenTimestampParseResult {
     'inputWordItems': inputWordItems,
     'segmentRows': segmentLines.length,
     'wordRows': wordLines.length,
-    'rejects': rejects.toJson(),
+    'diagnostics': diagnostics.toJson(),
   };
 }
 
@@ -120,7 +123,7 @@ class QwenTimestampParseResult {
 ///   accepted). Milliseconds are not a supported unit. When the audio length
 ///   is known and a batch carries the milliseconds-as-seconds signature
 ///   (any `end` beyond ten times the audio length), the whole batch is
-///   rejected with [QwenTimestampRejects.unitMismatch] — reinterpreting the
+///   rejected with [QwenTimestampDiagnostics.unitMismatch] — reinterpreting the
 ///   numbers would silently fabricate times.
 /// * Accepted item shapes are the documented aliases of both producers:
 ///   text `text`/`word`, start `start`/`start_time`/`begin`, end
@@ -135,10 +138,11 @@ class QwenTimestampParseResult {
 ///   [AlignerWordTimingRepair]; words with `end < start` are normalised to
 ///   zero length first and counted as inverted.
 /// * When the audio length is known, items starting after it (with one
-///   second of tolerance) are rejected, and word ends beyond it are clamped
-///   to it — the same bound `AlignerWordTimingRepair.repairToTimedSpans`
-///   applies.
-/// * Every rejection is counted in [QwenTimestampRejects]; nothing is
+///   second of tolerance) and word ends beyond it are kept unchanged and
+///   counted: a batch that runs past the audio is a duration or timeline
+///   mismatch to surface, not something to silently drop or clamp (the
+///   D-083 flag-only rule).
+/// * Every rejection is counted in [QwenTimestampDiagnostics]; nothing is
 ///   silently dropped and no missing value is defaulted.
 ///
 /// The ForcedAligner's `/v1/align` response is parsed by
@@ -180,8 +184,8 @@ class QwenTimestampParser {
     var emptySpan = 0;
     var invertedWordSpans = 0;
     var zeroLengthWords = 0;
-    var outOfRange = 0;
-    var clampedEnds = 0;
+    var startsBeyondAudio = 0;
+    var endsBeyondAudio = 0;
 
     _Item? readItem(dynamic raw, {required bool segment}) {
       if (raw is! Map) {
@@ -208,19 +212,17 @@ class QwenTimestampParser {
         negativeTime++;
         return null;
       }
-      var endSeconds = end;
       if (audioDuration != null && audioDuration > Duration.zero) {
         final durationSeconds = audioDuration.inMilliseconds / 1000;
-        if (start > durationSeconds + 1) {
-          outOfRange++;
-          return null;
-        }
-        if (endSeconds > durationSeconds) {
-          endSeconds = durationSeconds;
-          clampedEnds++;
-        }
+        // Items beyond the audio are kept and counted, never dropped or
+        // clamped: a batch that runs past the audio is a duration or
+        // timeline mismatch to surface in diagnostics (the D-083 flag-only
+        // rule), and the aligner-repair contract keeps such items.
+        if (start > durationSeconds + 1) startsBeyondAudio++;
+        if (end > durationSeconds) endsBeyondAudio++;
       }
       final startMs = (start * 1000).round();
+      var endMs = (end * 1000).round();
       var endMs = (endSeconds * 1000).round();
       if (segment && endMs <= startMs) {
         emptySpan++;
@@ -286,16 +288,16 @@ class QwenTimestampParser {
     }
 
     if (unitSuspect) {
-      var items = 0;
+      var rejectedItems = 0;
       for (final candidates in [segmentCandidates, wordCandidates]) {
         for (final candidate in candidates) {
-          if (candidate is List) items += candidate.length;
+          if (candidate is List) rejectedItems += candidate.length;
         }
       }
       return QwenTimestampParseResult(
         segmentLines: const [],
         wordLines: const [],
-        rejects: QwenTimestampRejects(unitMismatch: items),
+        diagnostics: QwenTimestampDiagnostics(unitMismatch: rejectedItems),
         unitSuspect: true,
         inputSegmentItems: 0,
         inputWordItems: 0,
@@ -311,7 +313,7 @@ class QwenTimestampParser {
     return QwenTimestampParseResult(
       segmentLines: segmentLines,
       wordLines: wordLines,
-      rejects: QwenTimestampRejects(
+      diagnostics: QwenTimestampDiagnostics(
         notAnObject: notAnObject,
         blankText: blankText,
         missingTime: missingTime,
@@ -319,8 +321,8 @@ class QwenTimestampParser {
         emptySpan: emptySpan,
         invertedWordSpans: invertedWordSpans,
         zeroLengthWords: zeroLengthWords,
-        outOfRange: outOfRange,
-        clampedEnds: clampedEnds,
+        startsBeyondAudio: startsBeyondAudio,
+        endsBeyondAudio: endsBeyondAudio,
       ),
       unitSuspect: false,
       inputSegmentItems: segments.length,
