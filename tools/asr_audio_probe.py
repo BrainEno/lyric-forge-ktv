@@ -10,6 +10,7 @@ can reproduce the evidence for a real song without a Dart toolchain.
   asr_audio_probe.py analyze      <audio>                      # one file
   asr_audio_probe.py compare      <audio> [--ffmpeg PATH]      # downmix A/B
   asr_audio_probe.py check-stems  <input.wav> <stem-dir> [--log FILE]
+  asr_audio_probe.py cer          --recognized TXT --reference TXT
   asr_audio_probe.py self-test                               # synthetic fixtures
 
 All commands print one JSON object on stdout. `compare` optionally decodes
@@ -457,6 +458,74 @@ def command_self_test(_args):
     }
 
 
+def _normalize_text(text):
+    """Lowercase and keep only letters, digits and CJK characters.
+
+    Punctuation and whitespace differences are not recognition errors; the
+    normalization is documented so numbers are reproducible. Text itself is
+    never printed by this tool."""
+    out = []
+    for ch in text.lower():
+        if ch.isalnum() or ord(ch) >= 0x2E80:
+            out.append(ch)
+    return "".join(out)
+
+
+def _words(text):
+    """Whitespace tokens with edge punctuation stripped, lowercased."""
+    out = []
+    for token in text.lower().split():
+        stripped = token.strip(".,;:!?\"'()[]{}，。！？；：、")
+        if stripped:
+            out.append(stripped)
+    return out
+
+
+def _edit_distance(a, b):
+    if len(a) < len(b):
+        a, b = b, a
+    previous = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        current = [i]
+        for j, cb in enumerate(b, 1):
+            current.append(
+                min(current[-1] + 1, previous[j] + 1, previous[j - 1] + (ca != cb))
+            )
+        previous = current
+    return previous[-1]
+
+
+def command_cer(args):
+    """CER/WER between recognised text and hand-verified reference lyrics.
+
+    Only numbers leave this function; both texts stay on this machine. The
+    acceptance report may state CER/WER as NOT_AVAILABLE until a human has
+    verified the reference — this command computes them only from the two
+    files it is given."""
+    with open(args.recognized, encoding="utf-8") as handle:
+        recognized = handle.read()
+    with open(args.reference, encoding="utf-8") as handle:
+        reference = handle.read()
+    hyp_chars = _normalize_text(recognized)
+    ref_chars = _normalize_text(reference)
+    hyp_words = _words(recognized)
+    ref_words = _words(reference)
+    char_ed = _edit_distance(hyp_chars, ref_chars)
+    word_ed = _edit_distance(hyp_words, ref_words)
+    return {
+        "ok": True,
+        "cer": round(char_ed / max(1, len(ref_chars)), 4),
+        "wer": round(word_ed / max(1, len(ref_words)), 4),
+        "charEditDistance": char_ed,
+        "refChars": len(ref_chars),
+        "hypChars": len(hyp_chars),
+        "wordEditDistance": word_ed,
+        "refWords": len(ref_words),
+        "hypWords": len(hyp_words),
+        "note": "numbers only; recognised and reference text are never printed",
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -473,6 +542,10 @@ def main(argv=None):
     stems.add_argument("stem_dir")
     stems.add_argument("--log", default=None)
 
+    cer = sub.add_parser("cer", help="CER/WER against hand-verified lyrics")
+    cer.add_argument("--recognized", required=True)
+    cer.add_argument("--reference", required=True)
+
     sub.add_parser("self-test", help="verify the analyzer on synthetic fixtures")
 
     args = parser.parse_args(argv)
@@ -483,6 +556,8 @@ def main(argv=None):
             result = command_compare(args)
         elif args.command == "check-stems":
             result = command_check_stems(args)
+        elif args.command == "cer":
+            result = command_cer(args)
         else:
             result = command_self_test(args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:

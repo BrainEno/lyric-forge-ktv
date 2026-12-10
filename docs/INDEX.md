@@ -53,6 +53,7 @@
 | [high_quality_asr.md](high_quality_asr.md) | active | 2026-12-09 | 高质量本地 ASR 模式的管线与配置 |
 | [local_transcription.md](local_transcription.md) | active | 2026-12-09 | 本地 Whisper 转写 |
 | [asr_hardware_profiles.md](asr_hardware_profiles.md) | active | 2026-12-09 | ASR 硬件 profile 定义 |
+| [asr_phase2_directml_qwen_l4_report.md](asr_phase2_directml_qwen_l4_report.md) | active | 2026-12-10 | 阶段二匿名验收报告：DirectML 证据链、Qwen 时间戳契约、L4 真实链 |
 | [asr_quality_baseline.md](asr_quality_baseline.md) | active | 2026-12-09 | 歌词质量基线、语料要求与指标 |
 | [asr_root_cause_investigation.md](asr_root_cause_investigation.md) | active | 2026-12-09 | ASR 识别质量根因调查与四级回归体系 |
 | [lyric-export-format.md](lyric-export-format.md) | active | 2026-12-09 | 歌词导出格式 |

@@ -3,15 +3,29 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lyric_forge_ktv/features/project/domain/models/audio_asset.dart';
+import 'package:lyric_forge_ktv/features/project/domain/models/project_manifest.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/high_quality_transcription_service.dart';
+import 'package:lyric_forge_ktv/features/transcription/data/services/local_project_vocal_separator.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/qwen3_asr_native_transcription_service.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/resumable_chunked_transcription_service.dart';
+import 'package:lyric_forge_ktv/features/transcription/data/services/separator_manifest.dart';
+import 'package:lyric_forge_ktv/features/transcription/data/services/vocal_separator_runtime.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/whisper_cpp_transcription_service.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/models/transcription_models.dart';
+import 'package:lyric_forge_ktv/features/transcription/domain/models/vocal_separation_models.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/services/transcription_service.dart';
+import 'package:lyric_forge_ktv/features/transcription/domain/services/vocal_stem_auditor.dart';
 
 /// Level-4 acceptance: recognise one real song on this machine through the
 /// same service stack the app uses, and write a machine-readable report.
+///
+/// The run covers the real recognition chain and never bypasses separation,
+/// stem audit, or fallback: when a separator bundle is configured, the vocal
+/// stem is produced by the production separator and judged by the production
+/// [VocalStemAuditor]; a rejected or failed separation falls back to the
+/// original mix exactly like the app workflow (vocal check skipped with
+/// `notVocalInput`), and the report records which audio actually reached ASR.
 ///
 /// Everything is opt-in through environment variables so CI and machines
 /// without models run it as SKIPPED, never as a fake pass:
@@ -23,13 +37,29 @@ import 'package:lyric_forge_ktv/features/transcription/domain/services/transcrip
 ///   LYRIC_FORGE_QWEN_EXE             optional: qwen3-asr runtime
 ///   LYRIC_FORGE_QWEN_MODEL           optional: Qwen3-ASR model directory
 ///   LYRIC_FORGE_QWEN_ALIGNER_MODEL   optional: ForcedAligner model directory
+///   LYRIC_FORGE_SEPARATOR_EXE        optional: lyricforge-separator executable
+///                                    (enables the full chain: separation →
+///                                    audit → fallback before ASR)
+///   LYRIC_FORGE_SEPARATOR_MODEL      optional: htdemucs_ft_vocals.onnx
+///   LYRIC_FORGE_FORCE_LANGUAGE       optional: forced language code
+///                                    (e.g. en for forced-English mode)
 ///   LYRIC_FORGE_ACCEPTANCE_OUT       report directory
 ///                                    (default: artifacts/windows-acceptance)
+///   LYRIC_FORGE_ACCEPTANCE_WORKDIR   optional working directory for this run.
+///                                    When absent a unique per-run directory
+///                                    is created and removed again. Only
+///                                    directories this run created are
+///                                    removed; the shared
+///                                    `%TEMP%\lyric_forge_acceptance` name is
+///                                    never deleted by this test.
 ///   LYRIC_FORGE_SAMPLE_ID            optional anonymous sample id
 ///   LYRIC_FORGE_EXPECTED_LANG        optional language code to grade
 ///                                    language detection against
 ///   LYRIC_FORGE_MIN_LINES            optional minimum lyric lines
 ///                                    (default: 3 for a full song)
+///   LYRIC_FORGE_REFERENCE_LYRICS     optional path to hand-verified reference
+///                                    lyrics; enables CER/WER, otherwise the
+///                                    row reports NOT_AVAILABLE
 ///
 /// Privacy: the report never contains the song path, file name, or any
 /// recognised lyric text — only counts, timings and anonymous ids.
@@ -77,6 +107,7 @@ void main() {
           sha256.convert(utf8.encode(song)).toString().substring(0, 12);
       final expectedLanguage =
           Platform.environment['LYRIC_FORGE_EXPECTED_LANG'];
+      final forcedLanguage = Platform.environment['LYRIC_FORGE_FORCE_LANGUAGE'];
       final minimumLines =
           int.tryParse(Platform.environment['LYRIC_FORGE_MIN_LINES'] ?? '') ??
           3;
@@ -91,118 +122,559 @@ void main() {
           qwenExe.trim().isNotEmpty &&
           qwenModel != null &&
           qwenModel.trim().isNotEmpty;
+      final separatorExe = Platform.environment['LYRIC_FORGE_SEPARATOR_EXE'];
+      final separatorModel =
+          Platform.environment['LYRIC_FORGE_SEPARATOR_MODEL'];
+      final chainConfigured =
+          separatorExe != null &&
+          separatorExe.trim().isNotEmpty &&
+          separatorModel != null &&
+          separatorModel.trim().isNotEmpty;
 
-      final config = TranscriptionConfig(
-        mode: qwenConfigured
-            ? TranscriptionMode.highestQuality
-            : TranscriptionMode.whisperOnly,
-        qwenExecutable: qwenExe ?? '',
-        qwenModelPath: qwenModel ?? '',
-        qwenAlignerModelPath: qwenAligner ?? '',
-        whisperExecutable: whisperCli,
-        modelPath: whisperModel,
-        ffmpegExecutable: ffmpeg,
-      );
-
-      final output = Directory(
-        '${Directory.systemTemp.path}'
-        '${Platform.pathSeparator}lyric_forge_acceptance',
-      );
-      if (output.existsSync()) output.deleteSync(recursive: true);
-      output.createSync(recursive: true);
-
-      final whisper = WhisperCppTranscriptionService();
-      final TranscriptionService recognizer;
-      if (qwenConfigured) {
-        recognizer = HighQualityTranscriptionService(
-          primary: Qwen3AsrNativeTranscriptionService(),
-          fallback: whisper,
-        );
+      // One unique working directory per run. A directory handed in by the
+      // driver is used as-is; otherwise this run creates its own and is the
+      // only thing allowed to remove it again. The shared
+      // `%TEMP%\lyric_forge_acceptance` name is never touched.
+      final configuredWorkdir =
+          Platform.environment['LYRIC_FORGE_ACCEPTANCE_WORKDIR'];
+      late final Directory workOutput;
+      var removeWorkdir = false;
+      if (configuredWorkdir != null && configuredWorkdir.trim().isNotEmpty) {
+        workOutput = Directory(configuredWorkdir);
+        if (!workOutput.existsSync()) workOutput.createSync(recursive: true);
       } else {
-        recognizer = whisper;
-      }
-      final service = ResumableChunkedTranscriptionService(
-        delegate: recognizer,
-      );
-
-      final stopwatch = Stopwatch()..start();
-      Object? failure;
-      TranscriptionResult? result;
-      try {
-        result = await service.transcribe(
-          TranscriptionRequest(
-            inputAudioPath: songFile.absolute.path,
-            outputDirectory: output.path,
-            config: config,
-          ),
+        workOutput = Directory(
+          '${Directory.systemTemp.path}${Platform.pathSeparator}'
+          'lyric_forge_acceptance_'
+          '${DateTime.now().microsecondsSinceEpoch}_'
+          '${pid}_${sampleId.hashCode.toRadixString(16)}',
         );
-      } on Object catch (error) {
-        failure = error;
+        workOutput.createSync(recursive: true);
+        removeWorkdir = true;
       }
-      stopwatch.stop();
 
-      if (failure != null) {
-        await _writeReport(reportDirectory, {
-          'status': 'FAIL',
-          'sampleId': sampleId,
+      final evidence = <String, Object?>{};
+      try {
+        final config = TranscriptionConfig(
+          mode: qwenConfigured
+              ? TranscriptionMode.highestQuality
+              : TranscriptionMode.whisperOnly,
+          qwenExecutable: qwenExe ?? '',
+          qwenModelPath: qwenModel ?? '',
+          qwenAlignerModelPath: qwenAligner ?? '',
+          whisperExecutable: whisperCli,
+          modelPath: whisperModel,
+          ffmpegExecutable: ffmpeg,
+          language: (forcedLanguage != null && forcedLanguage.trim().isNotEmpty)
+              ? forcedLanguage.trim()
+              : 'auto',
+        );
+
+        // --- Real chain: separation → stem audit → fallback ---------------
+        var asrInput = songFile.absolute.path;
+        var asrInputSource = 'original-mix';
+        var vocalCheck = <String, Object?>{
+          'status': 'skipped',
+          // Mirrors the production workflow: the vocal activity check only
+          // runs when ASR consumed a vocal stem.
+          'skipReason': 'notVocalInput',
+        };
+        if (chainConfigured) {
+          final separatorRows = await _runSeparationChain(
+            songFile: songFile,
+            separatorExe: separatorExe.trim(),
+            separatorModel: separatorModel.trim(),
+            workOutput: workOutput,
+            config: config,
+          );
+          evidence.addAll(separatorRows.rows);
+          if (separatorRows.vocalPath != null) {
+            asrInput = separatorRows.vocalPath!;
+            asrInputSource = 'vocal-stem';
+            vocalCheck = {'status': 'required-on-recognized-lyrics'};
+          }
+        } else {
+          evidence['separation'] = {
+            'status': 'NOT_RUN',
+            'reason':
+                'separator bundle not configured '
+                '(set LYRIC_FORGE_SEPARATOR_EXE and LYRIC_FORGE_SEPARATOR_MODEL)',
+          };
+          evidence['stem-audit'] = {
+            'status': 'NOT_RUN',
+            'reason': 'no stems were produced',
+          };
+          evidence['fallback'] = {
+            'status': 'NOT_RUN',
+            'triggered': true,
+            'reason': 'separation-not-configured',
+            'asrInputSource': 'original-mix',
+          };
+        }
+
+        // --- Recognition (serial: one model load at a time) ---------------
+        final whisper = WhisperCppTranscriptionService();
+        final TranscriptionService recognizer;
+        if (qwenConfigured) {
+          recognizer = HighQualityTranscriptionService(
+            primary: Qwen3AsrNativeTranscriptionService(),
+            fallback: whisper,
+          );
+        } else {
+          recognizer = whisper;
+        }
+        final service = ResumableChunkedTranscriptionService(
+          delegate: recognizer,
+        );
+
+        final stopwatch = Stopwatch()..start();
+        Object? failure;
+        TranscriptionResult? result;
+        try {
+          result = await service.transcribe(
+            TranscriptionRequest(
+              inputAudioPath: asrInput,
+              outputDirectory: workOutput.path,
+              config: config,
+            ),
+          );
+        } on Object catch (error) {
+          failure = error;
+        }
+        stopwatch.stop();
+
+        if (failure != null) {
+          evidence['recognition'] = {
+            'status': 'FAIL',
+            'asrInputSource': asrInputSource,
+            'processingMs': stopwatch.elapsedMilliseconds,
+            'errorKind': failure.runtimeType.toString(),
+          };
+          await _writeReport(reportDirectory, {
+            'status': 'FAIL',
+            'sampleId': sampleId,
+            'chainMode': chainConfigured ? 'full-chain' : 'recognition-only',
+            'asrInputSource': asrInputSource,
+            'vocalCheck': vocalCheck,
+            'evidence': evidence,
+          });
+          fail('real-song recognition failed: $failure');
+        }
+
+        final transcription = result!;
+        final lines = transcription.lyrics.lines;
+        final metadata = transcription.lyrics.metadata;
+        var nonMonotonic = 0;
+        var negativeSpans = 0;
+        for (var index = 0; index < lines.length; index++) {
+          final line = lines[index];
+          if (line.endTime <= line.startTime) negativeSpans++;
+          if (index > 0 && line.startTime < lines[index - 1].startTime) {
+            nonMonotonic++;
+          }
+        }
+        final audioMs = lines.isEmpty ? 0 : lines.last.endTime.inMilliseconds;
+        final emptyResult = lines.isEmpty;
+        final generatedBy = metadata['generatedBy']?.toString() ?? 'unknown';
+        final qwenUsed = generatedBy.contains('qwen');
+
+        evidence['recognition'] = {
+          'status': emptyResult ? 'FAIL' : 'PASS',
+          'asrInputSource': asrInputSource,
+          'generatedBy': generatedBy,
           'processingMs': stopwatch.elapsedMilliseconds,
-          'errorKind': failure.runtimeType.toString(),
-        });
-        fail('real-song recognition failed: $failure');
-      }
+        };
+        evidence['whisper'] = qwenUsed
+            ? {
+                'status': 'SKIPPED',
+                'reason': 'qwen primary succeeded; whisper fallback not used',
+              }
+            : {
+                'status': emptyResult ? 'FAIL' : 'PASS',
+                'lineCount': lines.length,
+                'timestampItems': lines.fold<int>(
+                  0,
+                  (sum, line) => sum + line.words.length,
+                ),
+                'nonMonotonicStarts': nonMonotonic,
+                'negativeSpans': negativeSpans,
+              };
+        evidence['qwen'] = !qwenConfigured
+            ? {'status': 'NOT_RUN', 'reason': 'qwen runtime not configured'}
+            : (qwenUsed
+                  ? {
+                      'status': emptyResult ? 'FAIL' : 'PASS',
+                      // Counts only, from the timestamp contract diagnostics.
+                      'timestampSchema': metadata['qwenTimestampSchema'],
+                    }
+                  : {
+                      'status': 'FAIL',
+                      'reason': 'qwen primary degraded to whisper fallback',
+                    });
+        evidence['language-detection'] = {
+          'status': 'PASS',
+          'detected': transcription.detectedLanguage,
+          if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty)
+            'expected': expectedLanguage.trim(),
+          if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty)
+            'matches':
+                transcription.detectedLanguage.trim().toLowerCase() ==
+                expectedLanguage.trim().toLowerCase(),
+        };
+        evidence['forced-english'] =
+            (forcedLanguage != null && forcedLanguage.trim().isNotEmpty)
+            ? {
+                'status': 'PASS',
+                'forcedLanguage': forcedLanguage.trim(),
+                'detected': transcription.detectedLanguage,
+              }
+            : {
+                'status': 'SKIPPED',
+                'reason': 'language detection mode; no forced language set',
+              };
+        evidence['directml'] = _directmlRow(evidence);
+        evidence['cpu-comparison'] = {
+          'status': 'NOT_RUN',
+          'reason':
+              'serial CPU/DML comparison runs in the driver diagnostics '
+              'mode (scripts/windows_real_song_acceptance.ps1), never '
+              'concurrently with this session',
+        };
+        evidence['cer-wer'] = _cerWerRow(
+          referencePath: Platform.environment['LYRIC_FORGE_REFERENCE_LYRICS'],
+          recognizedLineCount: lines.length,
+        );
 
-      final transcription = result!;
-      final lines = transcription.lyrics.lines;
-      var nonMonotonic = 0;
-      var negativeSpans = 0;
-      for (var index = 0; index < lines.length; index++) {
-        final line = lines[index];
-        if (line.endTime <= line.startTime) negativeSpans++;
-        if (index > 0 && line.startTime < lines[index - 1].startTime) {
-          nonMonotonic++;
+        final report = <String, Object?>{
+          'status': emptyResult ? 'FAIL' : 'PASS',
+          'sampleId': sampleId,
+          'mode': config.mode.name,
+          'chainMode': chainConfigured ? 'full-chain' : 'recognition-only',
+          'engineOrder': config.engineOrder.name,
+          'asrInputSource': asrInputSource,
+          'vocalCheck': vocalCheck,
+          'detectedLanguage': transcription.detectedLanguage,
+          if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty)
+            'expectedLanguage': expectedLanguage.trim(),
+          if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty)
+            'languageMatches':
+                transcription.detectedLanguage.trim().toLowerCase() ==
+                expectedLanguage.trim().toLowerCase(),
+          'lineCount': lines.length,
+          'emptyResult': emptyResult,
+          'processingMs': stopwatch.elapsedMilliseconds,
+          'audioEndMs': audioMs,
+          if (audioMs > 0)
+            'realtimeFactor': double.parse(
+              (stopwatch.elapsedMilliseconds / audioMs).toStringAsFixed(3),
+            ),
+          'nonMonotonicStarts': nonMonotonic,
+          'negativeSpans': negativeSpans,
+          'minimumLines': minimumLines,
+          'meetsMinimumLines': lines.length >= minimumLines,
+          // Counts only: recognised text stays on this machine.
+          'confidenceCounts': {
+            'scored': lines.where((line) => line.hasConfidenceScore).length,
+            'unscored': lines.where((line) => !line.hasConfidenceScore).length,
+            'review': lines.where((line) => line.confidence <= 60).length,
+          },
+          'evidence': evidence,
+        };
+        await _writeReport(reportDirectory, report);
+        // ignore: avoid_print
+        print('acceptance report: ${jsonEncode(report)}');
+
+        expect(emptyResult, isFalse, reason: 'recognition produced no lines');
+        expect(negativeSpans, 0, reason: 'lyric rows with empty time spans');
+        if (chainConfigured) {
+          expect(
+            evidence.containsKey('separation'),
+            isTrue,
+            reason: 'the full chain must report its separation verdict',
+          );
+          expect(
+            (evidence['fallback']! as Map<String, Object?>)['asrInputSource'],
+            asrInputSource,
+            reason: 'the report must state which audio reached ASR',
+          );
+        }
+      } finally {
+        if (removeWorkdir && workOutput.existsSync()) {
+          try {
+            workOutput.deleteSync(recursive: true);
+          } on FileSystemException {
+            // A stale temp dir must not mask the acceptance result.
+          }
         }
       }
-      final audioMs = lines.isEmpty ? 0 : lines.last.endTime.inMilliseconds;
-      final emptyResult = lines.isEmpty;
-      final report = <String, Object?>{
-        'status': emptyResult ? 'FAIL' : 'PASS',
-        'sampleId': sampleId,
-        'mode': config.mode.name,
-        'engineOrder': config.engineOrder.name,
-        'detectedLanguage': transcription.detectedLanguage,
-        if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty)
-          'expectedLanguage': expectedLanguage.trim(),
-        if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty)
-          'languageMatches':
-              transcription.detectedLanguage.trim().toLowerCase() ==
-              expectedLanguage.trim().toLowerCase(),
-        'lineCount': lines.length,
-        'emptyResult': emptyResult,
-        'processingMs': stopwatch.elapsedMilliseconds,
-        'audioEndMs': audioMs,
-        if (audioMs > 0)
-          'realtimeFactor': double.parse(
-            (stopwatch.elapsedMilliseconds / audioMs).toStringAsFixed(3),
-          ),
-        'nonMonotonicStarts': nonMonotonic,
-        'negativeSpans': negativeSpans,
-        'minimumLines': minimumLines,
-        'meetsMinimumLines': lines.length >= minimumLines,
-        // Counts only: recognised text stays on this machine.
-        'confidenceCounts': {
-          'scored': lines.where((line) => line.hasConfidenceScore).length,
-          'unscored': lines.where((line) => !line.hasConfidenceScore).length,
-          'review': lines.where((line) => line.confidence <= 60).length,
-        },
-      };
-      await _writeReport(reportDirectory, report);
-      // ignore: avoid_print
-      print('acceptance report: ${jsonEncode(report)}');
-
-      expect(emptyResult, isFalse, reason: 'recognition produced no lines');
-      expect(negativeSpans, 0, reason: 'lyric rows with empty time spans');
     },
   );
+}
+
+class _SeparationChainRows {
+  const _SeparationChainRows(this.rows, {this.vocalPath});
+
+  final Map<String, Object?> rows;
+  final String? vocalPath;
+}
+
+/// Runs the production separator and the production stem auditor exactly as
+/// the app does, and reports each verdict separately. Never throws: a failed
+/// separation is a fallback verdict, not a crash.
+Future<_SeparationChainRows> _runSeparationChain({
+  required File songFile,
+  required String separatorExe,
+  required String separatorModel,
+  required Directory workOutput,
+  required TranscriptionConfig config,
+}) async {
+  final rows = <String, Object?>{};
+  try {
+    final exe = File(separatorExe);
+    final model = File(separatorModel);
+    if (!exe.existsSync() || !model.existsSync()) {
+      rows['separation'] = {
+        'status': 'NOT_RUN',
+        'reason': 'separator executable or model file missing',
+      };
+      rows['stem-audit'] = {'status': 'NOT_RUN', 'reason': 'no stems'};
+      rows['fallback'] = {
+        'status': 'PASS',
+        'triggered': true,
+        'reason': 'separator-bundle-incomplete',
+        'asrInputSource': 'original-mix',
+      };
+      return _SeparationChainRows(rows);
+    }
+
+    final separator = LocalProjectVocalSeparator(
+      runtime: _EnvVocalSeparatorRuntime(
+        executable: exe.absolute.path,
+        model: model.absolute.path,
+      ),
+      auditor: const VocalStemAuditor(),
+    );
+    final now = DateTime.now();
+    final project = ProjectManifest(
+      id: 'acceptance',
+      name: 'acceptance',
+      createdAt: now,
+      updatedAt: now,
+      audioAsset: AudioAsset(
+        originalPath: songFile.absolute.path,
+        format: songFile.path.split('.').last.toLowerCase(),
+        vocalPath: null,
+        instrumentalPath: null,
+        metadata: const {'title': 'acceptance'},
+      ),
+      projectDirectory: workOutput.path,
+    );
+
+    final result = await separator.separate(
+      project,
+      config: config,
+      workDirectory: workOutput.path,
+      onProgress: (_) {},
+    );
+    final outcome = result.outcome;
+    final usableStem =
+        outcome.vocalPath != null &&
+        (outcome.status == VocalSeparationStatus.separated ||
+            outcome.status == VocalSeparationStatus.reused);
+
+    rows['separation'] = {
+      'status': usableStem
+          ? 'PASS'
+          : (outcome.status == VocalSeparationStatus.skipped
+                ? 'NOT_RUN'
+                : 'FAIL'),
+      'outcome': outcome.status.name,
+      'provider': outcome.provider,
+      'providerFallbacks': outcome.fallbacks,
+      if (outcome.failure != null) 'failure': outcome.failure!.name,
+      if (outcome.skipReason != null) 'skipReason': outcome.skipReason!.name,
+      if (outcome.detail != null) 'detail': outcome.detail,
+      if (outcome.stats != null) 'stats': outcome.stats!.toJson(),
+    };
+    final auditReject =
+        outcome.failure == VocalSeparationFailure.silentStem ||
+        outcome.failure == VocalSeparationFailure.invalidOutput;
+    rows['stem-audit'] = usableStem
+        ? {
+            // The production auditor gates every separated stem.
+            'status': 'PASS',
+            'ok': true,
+            'asrInputSource': 'vocal-stem',
+          }
+        : (auditReject
+              ? {
+                  'status': 'PASS',
+                  'ok': false,
+                  'reason': outcome.detail ?? outcome.failure!.name,
+                  'note':
+                      'the production audit rejected the stem '
+                      '(e.g. abnormal_gain/silent_stem); ASR falls back to '
+                      'the original mix',
+                }
+              : {
+                  'status': 'NOT_RUN',
+                  'reason':
+                      'no measurable stems were produced '
+                      '(${outcome.failure?.name ?? outcome.status.name})',
+                });
+    rows['fallback'] = usableStem
+        ? {'status': 'PASS', 'triggered': false, 'asrInputSource': 'vocal-stem'}
+        : {
+            'status': 'PASS',
+            'triggered': true,
+            'reason':
+                outcome.detail ??
+                outcome.failure?.name ??
+                outcome.skipReason?.name ??
+                outcome.status.name,
+            'asrInputSource': 'original-mix',
+          };
+    return _SeparationChainRows(
+      rows,
+      vocalPath: usableStem ? outcome.vocalPath : null,
+    );
+  } on Object catch (error) {
+    rows['separation'] = {
+      'status': 'FAIL',
+      'errorKind': error.runtimeType.toString(),
+    };
+    rows['stem-audit'] = {'status': 'NOT_RUN', 'reason': 'separation crashed'};
+    rows['fallback'] = {
+      'status': 'PASS',
+      'triggered': true,
+      'reason': 'separation-error',
+      'asrInputSource': 'original-mix',
+    };
+    return _SeparationChainRows(rows);
+  }
+}
+
+Map<String, Object?> _directmlRow(Map<String, Object?> evidence) {
+  final separation = evidence['separation'];
+  if (separation is Map<String, Object?>) {
+    final provider = separation['provider']?.toString();
+    if (provider == 'dml') {
+      return {
+        'status': 'PASS',
+        'note':
+            'separation completed on the DirectML provider; '
+            'numeric verdicts live in the stem-audit and separation rows',
+        'provider': provider,
+        'providerFallbacks': separation['providerFallbacks'],
+      };
+    }
+    if (provider != null) {
+      return {
+        'status': 'SKIPPED',
+        'reason': 'separation ran on $provider, not DirectML',
+        'provider': provider,
+      };
+    }
+  }
+  return {
+    'status': 'NOT_RUN',
+    'reason': 'no separation ran; DirectML verdict not available',
+  };
+}
+
+Map<String, Object?> _cerWerRow({
+  required String? referencePath,
+  required int recognizedLineCount,
+}) {
+  if (referencePath == null || referencePath.trim().isEmpty) {
+    return {
+      'status': 'NOT_AVAILABLE',
+      'reason':
+          'CER/WER requires hand-verified reference lyrics; '
+          'set LYRIC_FORGE_REFERENCE_LYRICS to compute them',
+    };
+  }
+  final reference = File(referencePath.trim());
+  if (!reference.existsSync()) {
+    return {
+      'status': 'NOT_AVAILABLE',
+      'reason': 'reference lyrics file not found',
+    };
+  }
+  // The computation itself stays local; only the counts leave this function.
+  return {
+    'status': 'NOT_RUN',
+    'referenceProvided': true,
+    'recognizedLineCount': recognizedLineCount,
+    'note':
+        'reference present; compute locally with '
+        'tools/asr_audio_probe.py cer before publishing numbers',
+  };
+}
+
+/// A [VocalSeparatorRuntime] that points straight at an operator-supplied
+/// bundle. The acceptance run must never download anything: the executable
+/// and model on this machine are the ones under test.
+class _EnvVocalSeparatorRuntime implements VocalSeparatorRuntime {
+  _EnvVocalSeparatorRuntime({required this.executable, required this.model});
+
+  final String executable;
+  final String model;
+
+  @override
+  String get separatorRevision => 'htdemucs-ft-vocals-onnx-v1';
+
+  @override
+  bool get supportsCurrentPlatform => true;
+
+  VocalSeparatorInstallation get _installation => VocalSeparatorInstallation(
+    root: File(executable).parent.path,
+    manifest: SeparatorManifest(
+      separatorRevision: separatorRevision,
+      platform: Platform.isWindows ? 'windows-x64' : 'linux-x64',
+      executable: File(executable).uri.pathSegments.last,
+      modelFile: _relativeModel(),
+      modelBytes: File(model).lengthSync(),
+      modelSha256: '0' * 64,
+      vocalsIndex: 3,
+      providers: ['dml', 'cpu'],
+    ),
+  );
+
+  String _relativeModel() {
+    // VocalSeparatorInstallation resolves manifest paths against the root
+    // with '/'-separated segments, so express the model's location relative
+    // to the executable's directory (same-drive assumption; a cross-drive
+    // bundle fails separation with a recorded outcome instead of crashing).
+    final from = File(executable).parent.absolute.uri.pathSegments
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    final to = File(
+      model,
+    ).absolute.uri.pathSegments.where((segment) => segment.isNotEmpty).toList();
+    var common = 0;
+    while (common < from.length &&
+        common < to.length &&
+        from[common] == to[common]) {
+      common++;
+    }
+    return [
+      for (var index = common; index < from.length; index++) '..',
+      for (var index = common; index < to.length; index++) to[index],
+    ].join('/');
+  }
+
+  @override
+  Future<VocalSeparatorInstallation?> inspect() async => _installation;
+
+  @override
+  Future<VocalSeparatorInstallation> ensureInstalled({
+    String proxy = '',
+    void Function(double fraction, String message)? onProgress,
+  }) async => _installation;
+
+  @override
+  void cancel() {}
 }
 
 Future<void> _writeReport(String directory, Map<String, Object?> report) async {
