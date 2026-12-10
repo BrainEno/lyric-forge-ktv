@@ -248,6 +248,83 @@ class FfmpegCompareTests(unittest.TestCase):
         self.assertGreater(report["variants"]["average"]["rms"], 0.2)
 
 
+class CerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def write(self, name, text):
+        path = os.path.join(self.tmp.name, name)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        return path
+
+    def args(self, recognized, reference):
+        return type(
+            "Args", (), {"recognized": recognized, "reference": reference}
+        )()
+
+    def test_identical_text_is_zero(self):
+        recognized = self.write("hyp.txt", "hello world\n")
+        reference = self.write("ref.txt", "Hello, World!\n")
+        result = probe.command_cer(self.args(recognized, reference))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["cer"], 0.0)
+        self.assertEqual(result["wer"], 0.0)
+
+    def test_one_substitution_scores_character_error(self):
+        recognized = self.write("hyp.txt", "abcd")
+        reference = self.write("ref.txt", "abcx")
+        result = probe.command_cer(self.args(recognized, reference))
+        self.assertEqual(result["charEditDistance"], 1)
+        self.assertAlmostEqual(result["cer"], 0.25, places=3)
+
+    def test_cjk_reference_counts_characters(self):
+        recognized = self.write("hyp.txt", "歌词测试")
+        reference = self.write("ref.txt", "歌词测")
+        result = probe.command_cer(self.args(recognized, reference))
+        self.assertEqual(result["refChars"], 3)
+        self.assertEqual(result["hypChars"], 4)
+        self.assertAlmostEqual(result["cer"], 1 / 3, places=3)
+
+    def test_cli_prints_numbers_never_text(self):
+        recognized = self.write("hyp.txt", "secret lyric line")
+        reference = self.write("ref.txt", "secret lyric line")
+        script = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "asr_audio_probe.py")
+        )
+        completed = subprocess.run(
+            [sys.executable, script, "cer", "--recognized", recognized, "--reference", reference],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        payload = json.loads(completed.stdout)
+        self.assertEqual(payload["cer"], 0.0)
+        self.assertNotIn("secret", completed.stdout)
+
+    def test_check_stems_error_path_still_exits_non_zero(self):
+        mix = os.path.join(self.tmp.name, "input.wav")
+        stem_dir = os.path.join(self.tmp.name, "stems")
+        os.makedirs(stem_dir)
+        write_stereo_wav(mix, zip(tone(220, 0.5, 1.0), tone(220, 0.5, 1.0)))
+        # A stem that is not a readable WAV must reject, not crash silently.
+        with open(os.path.join(stem_dir, "vocals.wav"), "wb") as handle:
+            handle.write(b"not a wav")
+        script = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "asr_audio_probe.py")
+        )
+        completed = subprocess.run(
+            [sys.executable, script, "check-stems", mix, stem_dir],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
+        self.assertFalse(json.loads(completed.stdout)["ok"])
+
+
 class SelfTestTests(unittest.TestCase):
     def test_tool_self_test_passes(self):
         report = probe.command_self_test(None)

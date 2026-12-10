@@ -4,8 +4,6 @@ import 'dart:io';
 
 import '../../../lyrics/domain/proofreading/forced_alignment_proofread_service.dart';
 import '../../../project/domain/models/lyric_document.dart';
-import '../../domain/models/aligner_word_timing_repair.dart';
-import '../../domain/models/asr_confidence.dart';
 import '../../domain/models/qwen_decode_budget.dart';
 import '../../domain/models/qwen_recognition_context.dart';
 import '../../domain/models/stereo_downmix.dart';
@@ -16,6 +14,7 @@ import 'asr_process_supervisor.dart';
 import 'asr_stereo_downmix_probe.dart';
 import 'forced_alignment_http_client.dart';
 import 'qwen_runtime_session.dart';
+import 'qwen_timestamp_parser.dart';
 
 class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
   Qwen3AsrNativeTranscriptionService({
@@ -823,10 +822,11 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
   }) {
     final language = _normalizeLanguage(response['language']?.toString());
 
-    var lines = _parseSegmentLevel(response);
-    if (lines.isEmpty) {
-      lines = _parseAndGroupWordLevel(response);
-    }
+    final parsed = const QwenTimestampParser().parse(
+      response,
+      audioDuration: audioDuration,
+    );
+    var lines = parsed.preferredLines;
 
     if (lines.isEmpty) {
       throw const TranscriptionException.input(
@@ -864,6 +864,9 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
           audioDuration,
         ),
         'rawJsonPath': rawJsonPath,
+        // The timestamp contract publishes what it rejected instead of
+        // silently dropping items; see [QwenTimestampParser].
+        'qwenTimestampSchema': parsed.toJson(),
       },
     );
 
@@ -907,262 +910,6 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
       '' => 'unknown',
       _ => normalized,
     };
-  }
-
-  List<LyricLine> _parseSegmentLevel(Map<String, dynamic> response) {
-    final candidates = <dynamic>[
-      response['segments'],
-      if (response['timestamps'] is Map)
-        (response['timestamps'] as Map)['segment'],
-      if (response['timestamps'] is Map)
-        (response['timestamps'] as Map)['segments'],
-    ];
-
-    for (final candidate in candidates) {
-      if (candidate is! List || candidate.isEmpty) continue;
-
-      final lines = <LyricLine>[];
-      for (final raw in candidate) {
-        final parsed = _parseTimestampLine(raw);
-        if (parsed != null) lines.add(parsed);
-      }
-
-      if (lines.isNotEmpty) return lines;
-    }
-
-    return const [];
-  }
-
-  List<LyricLine> _parseAndGroupWordLevel(Map<String, dynamic> response) {
-    final candidates = <dynamic>[
-      response['words'],
-      response['time_stamps'],
-      if (response['timestamps'] is Map)
-        (response['timestamps'] as Map)['word'],
-      if (response['timestamps'] is Map)
-        (response['timestamps'] as Map)['words'],
-      if (response['timestamps'] is Map)
-        (response['timestamps'] as Map)['items'],
-      if (response['timestamps'] is List) response['timestamps'],
-    ];
-
-    for (final candidate in candidates) {
-      if (candidate is! List || candidate.isEmpty) continue;
-
-      final tokens = <_TimedToken>[];
-      for (final raw in candidate) {
-        final token = _parseTimedToken(raw, allowZeroLength: true);
-        if (token != null) tokens.add(token);
-      }
-
-      if (tokens.isNotEmpty) return _groupTokens(_repairWordTiming(tokens));
-    }
-
-    return const [];
-  }
-
-  LyricLine? _parseTimestampLine(dynamic raw) {
-    final token = _parseTimedToken(raw);
-    if (token == null) return null;
-
-    // The native response usually has no calibrated lexical confidence; see
-    // [scoreAsrLine] for how a missing score stays visibly missing.
-    final score = scoreAsrLine(
-      text: token.text,
-      start: token.start,
-      end: token.end,
-      explicitConfidence: token.confidence,
-    );
-    return LyricLine(
-      text: token.text,
-      startTime: token.start,
-      endTime: token.end,
-      confidence: score.value,
-      confidenceSource: score.source,
-      words: _segmentWords(raw),
-    );
-  }
-
-  /// Word timing nested in a segment (`words` / `tokens`), kept so karaoke
-  /// export and splitting can use the aligner's real times.
-  List<LyricWordTiming> _segmentWords(dynamic raw) {
-    if (raw is! Map) return const [];
-    final nested = raw['words'] ?? raw['tokens'];
-    if (nested is! List) return const [];
-    final tokens = <_TimedToken>[];
-    for (final item in nested) {
-      final token = _parseTimedToken(item, allowZeroLength: true);
-      if (token != null) tokens.add(token);
-    }
-    return _wordTimings(_repairWordTiming(tokens));
-  }
-
-  /// The aligner returns words it could not place with no length, piled on
-  /// one instant (often a repeated chant). They are kept and spread out
-  /// rather than dropped; see [AlignerWordTimingRepair].
-  List<_TimedToken> _repairWordTiming(List<_TimedToken> tokens) {
-    final repaired = const AlignerWordTimingRepair().repair([
-      for (final token in tokens)
-        AlignedWord(text: token.text, start: token.start, end: token.end),
-    ]).words;
-    // The repair keeps every non-blank word in order, and parsing already
-    // dropped blank ones, so the lists line up one to one.
-    if (repaired.length != tokens.length) return tokens;
-    return [
-      for (var index = 0; index < tokens.length; index++)
-        _TimedToken(
-          text: tokens[index].text,
-          start: repaired[index].start,
-          end: repaired[index].end,
-          confidence: tokens[index].confidence,
-        ),
-    ];
-  }
-
-  List<LyricWordTiming> _wordTimings(List<_TimedToken> tokens) =>
-      List.unmodifiable([
-        for (final token in tokens)
-          LyricWordTiming(text: token.text, start: token.start, end: token.end),
-      ]);
-
-  /// A word-level token may have no length ([allowZeroLength]): the aligner
-  /// returns words it could not place that way, and they are repaired rather
-  /// than dropped. A segment needs a length to become a row.
-  _TimedToken? _parseTimedToken(dynamic raw, {bool allowZeroLength = false}) {
-    if (raw is! Map) return null;
-
-    final item = Map<String, dynamic>.from(raw);
-    final text = (item['text'] ?? item['word'])?.toString().trim();
-    if (text == null || text.isEmpty) return null;
-
-    final start = _readSeconds(
-      item['start'] ?? item['start_time'] ?? item['begin'],
-    );
-    final end = _readSeconds(item['end'] ?? item['end_time'] ?? item['finish']);
-    if (start == null || end == null) return null;
-    final startMs = (start * 1000).round();
-    var endMs = (end * 1000).round();
-    if (endMs <= startMs) {
-      if (!allowZeroLength || start < 0) return null;
-      endMs = startMs;
-    }
-
-    return _TimedToken(
-      text: text,
-      start: Duration(milliseconds: startMs),
-      end: Duration(milliseconds: endMs),
-      confidence: _readConfidence(item),
-    );
-  }
-
-  double? _readSeconds(dynamic value) {
-    if (value is num) return value.toDouble();
-    if (value is String) return double.tryParse(value);
-    return null;
-  }
-
-  int? _readConfidence(Map<String, dynamic> item) {
-    final raw =
-        item['confidence'] ?? item['score'] ?? item['probability'] ?? item['p'];
-    if (raw is! num) return null;
-
-    final value = raw.toDouble();
-    final normalized = value <= 1 ? value * 100 : value;
-    return normalized.round().clamp(0, 100).toInt();
-  }
-
-  List<LyricLine> _groupTokens(List<_TimedToken> tokens) {
-    final lines = <LyricLine>[];
-    final buffer = <_TimedToken>[];
-
-    void flush() {
-      if (buffer.isEmpty) return;
-
-      final text = _joinTokens(
-        buffer.map((token) => token.text).toList(growable: false),
-      );
-      if (text.isEmpty) {
-        buffer.clear();
-        return;
-      }
-
-      final confidences = buffer
-          .where((token) => token.confidence != null)
-          .map((token) => token.confidence!)
-          .toList(growable: false);
-      final explicitConfidence = confidences.isEmpty
-          ? null
-          : (confidences.reduce((a, b) => a + b) / confidences.length).round();
-
-      final score = scoreAsrLine(
-        text: text,
-        start: buffer.first.start,
-        end: buffer.last.end,
-        explicitConfidence: explicitConfidence,
-      );
-      lines.add(
-        LyricLine(
-          text: text,
-          startTime: buffer.first.start,
-          endTime: buffer.last.end,
-          confidence: score.value,
-          confidenceSource: score.source,
-          words: _wordTimings(buffer),
-        ),
-      );
-      buffer.clear();
-    }
-
-    for (final token in tokens) {
-      if (buffer.isNotEmpty) {
-        final previous = buffer.last;
-        final gap = token.start - previous.end;
-        final lineDuration = previous.end - buffer.first.start;
-        final currentText = _joinTokens(
-          buffer.map((item) => item.text).toList(growable: false),
-        );
-
-        if (gap >= const Duration(milliseconds: 650) ||
-            lineDuration >= const Duration(seconds: 7) ||
-            currentText.length >= 54 ||
-            _endsPhrase(previous.text)) {
-          flush();
-        }
-      }
-
-      buffer.add(token);
-    }
-
-    flush();
-    return lines;
-  }
-
-  String _joinTokens(List<String> tokens) {
-    final buffer = StringBuffer();
-
-    for (final raw in tokens) {
-      final token = raw.trim();
-      if (token.isEmpty) continue;
-
-      if (buffer.isNotEmpty && _needsSpace(buffer.toString(), token)) {
-        buffer.write(' ');
-      }
-      buffer.write(token);
-    }
-
-    return buffer.toString().trim();
-  }
-
-  bool _needsSpace(String previous, String next) {
-    final nextStartsLatin = RegExp(r'^[A-Za-z0-9]').hasMatch(next);
-    if (!nextStartsLatin) return false;
-
-    return RegExp(r'[A-Za-z0-9]$').hasMatch(previous) ||
-        RegExp(r'[,.;:!?]$').hasMatch(previous);
-  }
-
-  bool _endsPhrase(String text) {
-    return RegExp(r'[。！？!?；;]$').hasMatch(text.trim());
   }
 
   void _emit(TranscriptionStage stage, double progress, String message) {
@@ -1233,20 +980,6 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
     _httpClient.close(force: true);
     await _progressController.close();
   }
-}
-
-class _TimedToken {
-  final String text;
-  final Duration start;
-  final Duration end;
-  final int? confidence;
-
-  const _TimedToken({
-    required this.text,
-    required this.start,
-    required this.end,
-    this.confidence,
-  });
 }
 
 class _QwenCancelledException implements Exception {

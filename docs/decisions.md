@@ -1414,3 +1414,26 @@
   2. 评估只标记，永远不删行、不改文本、不阻断保存；阈值随代码注释与测试公开。
 - 影响：`local_project_transcription_workflow.dart` 保存路径与草稿元数据；`test/features/transcription/transcript_sanity_test.dart` 覆盖阈值边界。
 - 状态：生效。
+
+## D-084 L4 验收证据契约：五态分列、双查判定、真实链不绕过
+
+- 日期：2026-12-10
+- 背景：阶段一修复后，L4 验收脚本仍以单次 `flutter test` 退出码为唯一判定，
+  共享临时目录被整体删除，分离/审计/fallback 环节不在验收链内；"exit 0"
+  与"模型文件存在"曾被当作通过证据。DirectML 与 Qwen 时间戳问题需要独立
+  诊断模式与对照实验。
+- 决定：
+  1. 证据行五态（PASS/FAIL/NOT_RUN/SKIPPED/NOT_AVAILABLE）分列报告；
+     未运行绝不写 PASS；CER/WER 无核验参考即 NOT_AVAILABLE。
+  2. 每个子进程用"真实退出码 + 内容（JSON ok / LF_STATS）"双查；
+     check-stems 的 JSON ok 与退出码必须一致（回归测试守护）。
+  3. GUI E2E（生产服务栈含分离→审计→fallback）与独立模型诊断两种模式
+     分行报告；help/模型存在/进程启动/exit 0 只算前置条件。
+  4. 每次运行唯一临时目录、只清自建目录、异常退出安全清理；
+     共享 `%TEMP%\lyric_forge_acceptance` 永不整体删除。
+  5. 总内存 <4GB 禁止推理；Whisper 与 Qwen 串行加载。
+- 影响：`scripts/windows_real_song_acceptance.ps1`、
+  `scripts/compare_separator_providers.ps1`、
+  `test/windows_acceptance/real_song_acceptance_test.dart`、
+  `tools/asr_audio_probe.py`（退出码契约 + cer）、验收 skill。
+- 状态：生效。

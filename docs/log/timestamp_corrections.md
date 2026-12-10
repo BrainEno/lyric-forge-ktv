@@ -58,6 +58,7 @@
 | 2026-11-29-1100-tidy-reorder-callbacks-and-pending-colours.md | 55b70b33 | 引入提交 UI/UX audit round 12 (#484)，已在 main |
 | 2026-11-30-0930-show-automatic-pairings-in-settings.md | c4c73dd1 | 引入提交 UI/UX audit round 13 (#485)，已在 main |
 | 2026-11-30-1100-tidy-the-desktop-transfer-hub.md | c4c73dd1 | 引入提交 UI/UX audit round 13 (#485)，已在 main |
+| 2026-12-09-2350-asr-recognition-quality-root-cause-fixes.md | 327fd7e1 | squash 合并为 main 提交 Fix ASR recognition root causes with the regression harness (#549) |
 | 2026-12-01-0930-drop-the-version-suffix-from-smart-proofreading.md | 84a50ae6 | 引入提交 UI/UX audit round 14 (#486)，已在 main |
 | 2026-12-01-1100-group-review-and-playback-inputs.md | 84a50ae6 | 引入提交 UI/UX audit round 14 (#486)，已在 main |
 | 2026-12-01-1140-lrc-offset-standard-direction.md | da98c3d | #525 squash 合入 main（与分支提交 d95b7633 内容一致，仅有格式修正） |
