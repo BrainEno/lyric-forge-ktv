@@ -1,6 +1,0 @@
-Analyzing 4 items...                                            
-
-  error • The getter 'endTime' isn't defined for the type 'LyricWordTiming'. Try importing the library that defines 'endTime', correcting the name to the name of an existing getter, or defining a getter or field named 'endTime' • test/features/transcription/qwen_timestamp_parser_test.dart:281:32 • undefined_getter
-
-1 issue found. (ran in 6.2s)
-analyze exit: 1

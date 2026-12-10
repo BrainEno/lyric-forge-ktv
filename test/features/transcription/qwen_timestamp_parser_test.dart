@@ -273,7 +273,7 @@ void main() {
 
         final line = result.segmentLines.single;
         expect(line.words.map((w) => w.text), ['two', 'words']);
-        expect(line.words.last.endTime, const Duration(seconds: 3));
+        expect(line.words.last.end, const Duration(seconds: 3));
       },
     );
 
