@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyric_forge_ktv/features/lyrics/domain/models/lyric_review_queue.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.dart';
+import 'package:lyric_forge_ktv/features/transcription/domain/models/asr_engine_run_record.dart';
 
 import 'real_song_acceptance_gates.dart';
 
@@ -163,6 +164,48 @@ void main() {
       expect(counts['lowConfidenceScored'], 1);
       expect(counts['scored'], 2);
       expect(counts['reviewRequired'], 1);
+    });
+  });
+
+  group('engineResidency', () {
+    AsrEngineRunRecord run(String engine, {int? loadMs, int? releaseMs}) {
+      return AsrEngineRunRecord(
+        engine: engine,
+        status: AsrEngineRunStatus.completed,
+        startedAtEpochMs: 1000,
+        endedAtEpochMs: 2000,
+        elapsedMs: 1000,
+        loadMs: loadMs,
+        releaseMs: releaseMs,
+      );
+    }
+
+    test('reloads and load costs are summed per engine', () {
+      final residency = engineResidency([
+        run('qwen3-asr', loadMs: 840, releaseMs: 30),
+        run('qwen3-asr', loadMs: 760, releaseMs: 25),
+        run('whisper', releaseMs: 5),
+      ]);
+      final qwen = residency['qwen3-asr']! as Map<String, Object?>;
+      expect(qwen['invocations'], 2);
+      // The second invocation after a release is a reload: this is the
+      // measurable per-chunk cost of the serial strategy.
+      expect(qwen['reloadCount'], 1);
+      expect(qwen['loadCount'], 2);
+      expect(qwen['loadMsTotal'], 1600);
+      expect(qwen['elapsedMsTotal'], 2000);
+      expect(qwen['releaseMsTotal'], 55);
+      final whisper = residency['whisper']! as Map<String, Object?>;
+      expect(whisper['invocations'], 1);
+      expect(whisper['reloadCount'], 0);
+      expect(whisper['loadMsTotal'], 0);
+    });
+
+    test('a single invocation is not a reload', () {
+      final residency = engineResidency([run('qwen3-asr', loadMs: 500)]);
+      final qwen = residency['qwen3-asr']! as Map<String, Object?>;
+      expect(qwen['reloadCount'], 0);
+      expect(qwen['loadMsTotal'], 500);
     });
   });
 }

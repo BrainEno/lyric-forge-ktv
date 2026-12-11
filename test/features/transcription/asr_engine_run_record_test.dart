@@ -32,6 +32,18 @@ void main() {
       expect(record.producedValidResult, isTrue);
     });
 
+    test('load time is recorded apart from inference time', () {
+      final recorder = AsrEngineRunRecorder();
+      recorder.markStarted('qwen3-asr');
+      recorder.noteLoad('qwen3-asr', 840);
+      recorder.markCompleted('qwen3-asr', exitCode: 0);
+      final record = recorder.build().single;
+      expect(record.loadMs, 840);
+      expect(record.elapsedMs, isNotNull);
+      final parsed = AsrEngineRunRecord.tryParse(record.toJson());
+      expect(parsed?.loadMs, 840);
+    });
+
     test('a failed engine keeps the failure evidence', () {
       final recorder = AsrEngineRunRecorder();
       recorder.markStarted('qwen3-asr');

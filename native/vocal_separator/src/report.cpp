@@ -71,7 +71,29 @@ std::string stats_line(const StemStats &stats)
            " vocals_rms=" + format_double("%.6f", stats.vocals_rms) +
            " accompaniment_rms=" +
            format_double("%.6f", stats.accompaniment_rms) +
-           " seconds=" + format_double("%.3f", stats.seconds);
+           " seconds=" + format_double("%.3f", stats.seconds) +
+           " peak=" + format_double("%.6f", stats.peak) +
+           " nonFinite=" +
+           std::to_string(static_cast<long long>(stats.non_finite));
+}
+
+std::vector<std::string> segment_lines(const StemStats &stats)
+{
+    std::vector<std::string> lines;
+    lines.reserve(stats.segments.size());
+    for (std::size_t i = 0; i < stats.segments.size(); ++i)
+    {
+        const SegmentStats &segment = stats.segments[i];
+        lines.push_back(
+            "LF_SEG i=" + std::to_string(i) +
+            " out_rms=" + format_double("%.6f", segment.out_rms) +
+            " freq_rms=" + format_double("%.6f", segment.freq_rms) +
+            " time_rms=" + format_double("%.6f", segment.time_rms) +
+            " peak=" + format_double("%.6f", segment.peak) +
+            " nonfinite=" +
+            std::to_string(static_cast<long long>(segment.non_finite)));
+    }
+    return lines;
 }
 
 std::string error_line(int code, const std::string &message)

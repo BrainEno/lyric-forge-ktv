@@ -9,6 +9,7 @@ library;
 
 import 'package:lyric_forge_ktv/features/lyrics/domain/models/lyric_review_queue.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.dart';
+import 'package:lyric_forge_ktv/features/transcription/domain/models/asr_engine_run_record.dart';
 
 /// One evaluated acceptance gate with its five-state verdict.
 class AcceptanceGate {
@@ -126,4 +127,43 @@ Map<String, Object?> confidenceCounts(List<LyricLine> lines) {
     },
     'threshold': kLyricReviewConfidenceThreshold,
   };
+}
+
+/// Per-engine residency aggregates from the run ledger: how often each
+/// engine loaded (a reload is any invocation after the first), and what the
+/// loads, invocations and unloads cost. This is what makes the per-chunk
+/// reload cost of the serial strategy measurable instead of anecdotal.
+Map<String, Object?> engineResidency(List<AsrEngineRunRecord> runs) {
+  final byEngine = <String, List<AsrEngineRunRecord>>{};
+  for (final run in runs) {
+    byEngine.putIfAbsent(run.engine, () => <AsrEngineRunRecord>[]).add(run);
+  }
+  final result = <String, Object?>{};
+  for (final entry in byEngine.entries) {
+    final invocations = entry.value.where(
+      (run) => run.startedAtEpochMs != null,
+    );
+    var loadMsTotal = 0;
+    var loadCount = 0;
+    var elapsedMsTotal = 0;
+    var releaseMsTotal = 0;
+    for (final run in entry.value) {
+      if (run.loadMs != null) {
+        loadMsTotal += run.loadMs!;
+        loadCount++;
+      }
+      if (run.elapsedMs != null) elapsedMsTotal += run.elapsedMs!;
+      if (run.releaseMs != null) releaseMsTotal += run.releaseMs!;
+    }
+    final invocationCount = invocations.length;
+    result[entry.key] = {
+      'invocations': invocationCount,
+      'reloadCount': invocationCount > 0 ? invocationCount - 1 : 0,
+      'loadCount': loadCount,
+      'loadMsTotal': loadMsTotal,
+      'elapsedMsTotal': elapsedMsTotal,
+      'releaseMsTotal': releaseMsTotal,
+    };
+  }
+  return result;
 }

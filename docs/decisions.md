@@ -1469,3 +1469,25 @@
   函数、`windows_real_song_acceptance.ps1`（生命周期采样）。识别质量不变：
   融合与排序策略保持原样，仅证据与资源生命周期收敛。
 - 状态：生效。
+
+## D-086 分块长音频的引擎重载代价先测量，两遍调度仅立提案
+
+- 日期：2026-12-11
+- 背景：D-085 的串行驻留策略下，多块长音频每一块都走
+  主引擎（Qwen）→释放→第二引擎（Whisper 全曲第二意见）→释放的完整
+  周期；Qwen 服务进程每块冷启动一次（服务进程拉起 + 模型加载），该
+  重载代价此前只有定性描述，没有测量口径。
+- 决定：
+  1. 本轮只测量、不改调度：账本新增 `loadMs`（引擎最近一次冷启动耗时，
+     Qwen 在 `_ensureServer` 计时，whisper-cli 逐次起进程故记 null），
+     验收证据新增 `engineResidency` 聚合（每引擎 invocations /
+     reloadCount / loadMsTotal / elapsedMsTotal / releaseMsTotal），重载
+     次数定义为"同一任务内第 2 次及以后的调用"。
+  2. 两遍调度（先批量 Qwen 主识别、再批量 Whisper 第二意见，引擎间仍
+     严格串行、绝不共驻）作为**提案**记录，不实施：它能摊薄重载，但会
+     改变中间结果的可见顺序与断点续跑语义，需独立评估。预热复用同理。
+  3. 在实测数据出来之前不引入任何常驻优化，正确性与串行驻留优先。
+- 影响：`asr_engine_run_record.dart`（loadMs/lastLoadMs/noteLoad）、
+  qwen/whisper 引擎服务、`real_song_acceptance_gates.dart`
+  （engineResidency）与验收报告；重载代价以数字入证，不再以叙述入证。
+- 状态：测量生效；两遍调度为提案，未实施。

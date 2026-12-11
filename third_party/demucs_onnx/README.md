@@ -30,5 +30,10 @@ The command-line program that uses this core lives in
   stdout in a machine-readable form instead.
 - `dsp.hpp` includes `<algorithm>` and `<cmath>` itself (MSVC does not get
   them transitively).
+- `demucs_inference` accepts an optional `SegmentDiagnostics *` and
+  `model_inference` fills per-source out/freq/time RMS, peak and non-finite
+  counts per inference segment (LyricForge provider-divergence evidence).
+  The audio path stays bit-identical: the branch merge still computes in
+  `float`, the statistics only read the same values.
 
-No algorithmic change was made.
+No algorithmic change was made to the audio path.

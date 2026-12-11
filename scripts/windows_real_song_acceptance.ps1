@@ -55,6 +55,7 @@ param(
   [string]$ExpectedLanguage = $env:LYRIC_FORGE_EXPECTED_LANG,
   [string]$ForcedLanguage = "",
   [string]$ReferenceLyrics = "",
+  [string]$IdentityReference = "",
   [int]$MinLines = 3,
   [string]$ReportDir = "",
   [ValidateSet("both", "gui-e2e", "diagnostics")]
@@ -210,12 +211,38 @@ try {
       if ($LASTEXITCODE -eq 0) {
         try {
           $timeline = $timelineJson | ConvertFrom-Json
-          $report.rows["sample-identity"] = [ordered]@{
+          $row = [ordered]@{
             status = "PASS"
             containerSeconds = $timeline.containerSeconds
             decodedSeconds = $timeline.decodedSeconds
+            durationProvenance = "containerSeconds = container metadata; decodedSeconds = decoded PCM length; acceptance audioEndMs = end of the last lyric row - three different measurement objects"
             note = "stages are different measurement objects; identity across rounds is only proven by comparing both files with 'timeline --compare'"
           }
+          if ($IdentityReference -and (Test-Path $IdentityReference)) {
+            Write-Stage "Cross-round sample identity (booleans only; no fingerprints)"
+            $compareJson = & $Python (Join-Path $repoRoot "tools\\asr_sample_timeline.py") timeline --compare $Song $IdentityReference --ffmpeg $Ffmpeg --json 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              try {
+                $compare = $compareJson | ConvertFrom-Json
+                $row.crossRound = [ordered]@{
+                  verdict = $(if ($compare.identity -eq "confirmed") { "same-sample" } else { "different-samples" })
+                  identity = $compare.identity
+                  sameBytes = $compare.sameBytes
+                  sameDecodedPrefix = $compare.sameDecodedPrefix
+                  fileAContainerSeconds = $compare.fileA.containerSeconds
+                  fileADecodedSeconds = $compare.fileA.decodedSeconds
+                  fileBContainerSeconds = $compare.fileB.containerSeconds
+                  fileBDecodedSeconds = $compare.fileB.decodedSeconds
+                  note = "same-sample closes cross-round duration questions; different-samples explains them"
+                }
+              } catch {
+                $row.crossRound = [ordered]@{ verdict = "unparsable-compare-json" }
+              }
+            } else {
+              $row.crossRound = [ordered]@{ verdict = "compare-failed"; exitCode = $LASTEXITCODE }
+            }
+          }
+          $report.rows["sample-identity"] = $row
         } catch {
           $report.rows["sample-identity"] = [ordered]@{ status = "FAIL"; reason = "unparsable timeline JSON despite exit 0" }
         }
@@ -415,16 +442,54 @@ try {
       note = "engine start/end/elapsed/exit-code/unload timings live in the engineRun records inside acceptance_report.json"
     }
 
-    # CER/WER only with hand-verified reference lyrics.
-    if ($ReferenceLyrics -and (Test-Path $ReferenceLyrics)) {
-      $report.rows["cer-wer"] = [ordered]@{
-        status = "NOT_RUN"
-        reason = "reference provided; compute locally with tools/asr_audio_probe.py cer against the recognised text before publishing numbers"
-      }
-    } else {
+    # CER/WER: numbers come from tools/asr_audio_probe.py cer (the single
+    # definition); recognised and reference text never leave this machine.
+    $recognizedText = Join-Path $ReportDir "recognized_lyrics.txt"
+    if (-not ($ReferenceLyrics -and (Test-Path $ReferenceLyrics))) {
       $report.rows["cer-wer"] = [ordered]@{
         status = "NOT_AVAILABLE"
         reason = "CER/WER requires hand-verified reference lyrics (-ReferenceLyrics)"
+      }
+    } elseif (-not (Test-Path $recognizedText)) {
+      $report.rows["cer-wer"] = [ordered]@{
+        status = "NOT_RUN"
+        reason = "no recognised text artifact (recognized_lyrics.txt) from this run"
+      }
+    } else {
+      $cerJson = & $Python (Join-Path $repoRoot "tools\\asr_audio_probe.py") cer --recognized $recognizedText --reference $ReferenceLyrics 2>$null
+      $cerExit = $LASTEXITCODE
+      try {
+        $cer = $cerJson | ConvertFrom-Json
+        if ($cer.ok -and $cer.status -eq "computed" -and $cerExit -eq 0) {
+          $report.rows["cer-wer"] = [ordered]@{
+            status = "PASS"
+            cer = $cer.cer
+            wer = $cer.wer
+            charEditDistance = $cer.charEditDistance
+            refChars = $cer.refChars
+            hypChars = $cer.hypChars
+            wordEditDistance = $cer.wordEditDistance
+            refWords = $cer.refWords
+            hypWords = $cer.hypWords
+            note = "computed locally from -ReferenceLyrics and this run's recognised text; texts never leave this machine"
+          }
+        } elseif ($cer.status -eq "NOT_AVAILABLE") {
+          $report.rows["cer-wer"] = [ordered]@{
+            status = "NOT_AVAILABLE"
+            reason = $cer.reason
+          }
+        } else {
+          $report.rows["cer-wer"] = [ordered]@{
+            status = "FAIL"
+            exitCode = $cerExit
+            reason = "cer tool produced no measurement"
+          }
+        }
+      } catch {
+        $report.rows["cer-wer"] = [ordered]@{
+          status = "FAIL"
+          reason = "unparsable cer JSON despite exit code $cerExit"
+        }
       }
     }
   }
