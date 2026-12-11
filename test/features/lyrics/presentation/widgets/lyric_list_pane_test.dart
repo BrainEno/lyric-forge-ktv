@@ -141,6 +141,8 @@ void main() {
     await tester.ensureVisible(button);
     await tester.tap(button);
     await tester.pump();
+    // Let the row double-tap recognizer's timer expire before teardown.
+    await tester.pump(const Duration(seconds: 1));
 
     expect(previews, [0]);
   });

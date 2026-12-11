@@ -86,6 +86,9 @@ void main() {
     Future<void> tapAudition(WidgetTester tester) async {
       await tester.tap(find.byType(LyricRowAuditionButton));
       await tester.pump();
+      // The row's double-tap recognizer arms a timer on tap; let it expire so
+      // teardown does not report it as pending.
+      await tester.pump(const Duration(seconds: 1));
     }
 
     testWidgets('plain InkWell 父级下按钮收到 tap（基线）', (tester) async {
