@@ -43,6 +43,7 @@
 | [prd_player_crossplatform.md](prd_player_crossplatform.md) | active | 2026-12-09 | 独立播放器与跨端传输的需求补充 |
 | [media_hub_plan.md](media_hub_plan.md) | active | 2026-12-09 | 桌面音乐库与手机播放器的开发计划 |
 | [lyric_review_alignment_plan.md](lyric_review_alignment_plan.md) | active | 2026-12-09 | 歌词纠错与播放控制改进计划 |
+| [lyric_proofread_judgment_plan.md](lyric_proofread_judgment_plan.md) | active | 2026-12-11 | 联网校对的裁决缺口与 MCP 裁决移交计划 |
 
 ## 架构与技术决策
 
