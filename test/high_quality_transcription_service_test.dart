@@ -7,6 +7,7 @@ import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.da
 import 'package:lyric_forge_ktv/features/transcription/data/services/asr_evidence_audio_verifier.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/asr_process_supervisor.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/high_quality_transcription_service.dart';
+import 'package:lyric_forge_ktv/features/transcription/domain/models/asr_engine_run_record.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/models/independent_asr_evidence.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/models/fusion_timing_evidence.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/models/transcription_degradation.dart';
@@ -2546,11 +2547,205 @@ void main() {
       },
     );
   });
+
+  group('engine run ledger and serial residency', () {
+    late Directory tempDirectory;
+
+    setUp(() async {
+      tempDirectory = await Directory.systemTemp.createTemp('lyric_forge_asr_');
+    });
+
+    tearDown(() async {
+      if (await tempDirectory.exists()) {
+        await tempDirectory.delete(recursive: true);
+      }
+    });
+
+    const lyric = LyricLine(
+      text: 'hello',
+      startTime: Duration.zero,
+      endTime: Duration(seconds: 1),
+    );
+
+    test('second-opinion run is completed evidence, never SKIPPED', () async {
+      final qwenEngine = _FakeRuntimeEngine(
+        'fake-qwen',
+        result: _result(lyric),
+      );
+      final whisperEngine = _FakeRuntimeEngine(
+        'fake-whisper',
+        result: _result(lyric),
+      );
+      final service = HighQualityTranscriptionService(
+        primary: qwenEngine,
+        fallback: whisperEngine,
+      );
+      try {
+        final result = await service.transcribe(_request(tempDirectory.path));
+        final runs = AsrEngineRunRecorder.parseAll(
+          result.lyrics.metadata[AsrEngineRunRecord.metadataKey],
+        );
+        final byId = {for (final run in runs) run.engine: run};
+        expect(byId['fake-qwen']!.status, AsrEngineRunStatus.completed);
+        expect(byId['fake-qwen']!.participatedInFusion, isTrue);
+        expect(byId['fake-qwen']!.exitCode, 0);
+        expect(byId['fake-whisper']!.status, AsrEngineRunStatus.completed);
+        expect(byId['fake-whisper']!.participatedInFusion, isTrue);
+        expect(byId['fake-whisper']!.detail, contains('second opinion'));
+        expect(service.lastEngineRuns, hasLength(2));
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('primary releases before the second engine starts', () async {
+      final order = <String>[];
+      final qwenEngine = _FakeRuntimeEngine(
+        'fake-qwen',
+        result: _result(lyric),
+        onTranscribe: () async {
+          order.add('qwen-run');
+        },
+      );
+      final whisperEngine = _FakeRuntimeEngine(
+        'fake-whisper',
+        result: _result(lyric),
+        onTranscribe: () async {
+          order.add('whisper-run');
+          expect(qwenEngine.released, isTrue);
+        },
+      );
+      final service = HighQualityTranscriptionService(
+        primary: qwenEngine,
+        fallback: whisperEngine,
+      );
+      try {
+        await service.transcribe(_request(tempDirectory.path));
+        expect(order, ['qwen-run', 'whisper-run']);
+        expect(qwenEngine.releaseCalls, 1);
+        expect(whisperEngine.releaseCalls, 1);
+        expect(whisperEngine.released, isTrue);
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('degraded runs keep the failed engine evidence', () async {
+      final qwenEngine = _FakeRuntimeEngine('fake-qwen');
+      final whisperEngine = _FakeRuntimeEngine(
+        'fake-whisper',
+        result: _result(lyric),
+        onTranscribe: () async {
+          expect(qwenEngine.released, isTrue);
+        },
+      );
+      final service = HighQualityTranscriptionService(
+        primary: qwenEngine,
+        fallback: whisperEngine,
+      );
+      try {
+        final result = await service.transcribe(_request(tempDirectory.path));
+        final runs = AsrEngineRunRecorder.parseAll(
+          result.lyrics.metadata[AsrEngineRunRecord.metadataKey],
+        );
+        final byId = {for (final run in runs) run.engine: run};
+        expect(byId['fake-qwen']!.status, AsrEngineRunStatus.failed);
+        expect(byId['fake-qwen']!.triggeredFallback, isTrue);
+        expect(byId['fake-qwen']!.detail, contains('Fake result'));
+        expect(byId['fake-whisper']!.status, AsrEngineRunStatus.completed);
+        expect(byId['fake-whisper']!.detail, contains('degraded'));
+      } finally {
+        await service.dispose();
+      }
+    });
+
+    test('whisper-only mode records the primary engine as SKIPPED', () async {
+      final qwenEngine = _FakeRuntimeEngine('fake-qwen');
+      final whisperEngine = _FakeRuntimeEngine(
+        'fake-whisper',
+        result: _result(lyric),
+      );
+      final service = HighQualityTranscriptionService(
+        primary: qwenEngine,
+        fallback: whisperEngine,
+      );
+      try {
+        final result = await service.transcribe(
+          _request(tempDirectory.path, mode: TranscriptionMode.whisperOnly),
+        );
+        final runs = AsrEngineRunRecorder.parseAll(
+          result.lyrics.metadata[AsrEngineRunRecord.metadataKey],
+        );
+        final byId = {for (final run in runs) run.engine: run};
+        expect(byId['fake-qwen']!.status, AsrEngineRunStatus.skipped);
+        expect(byId['fake-qwen']!.skipReason, contains('whisperOnly'));
+        expect(byId['fake-whisper']!.status, AsrEngineRunStatus.completed);
+      } finally {
+        await service.dispose();
+      }
+    });
+  });
+}
+
+/// Engine fake exposing the runtime-control surface, so lifecycle tests can
+/// observe releases, exit codes and engine names.
+class _FakeRuntimeEngine
+    implements TranscriptionService, AsrEngineRuntimeControl {
+  _FakeRuntimeEngine(this.engineName, {this.result, this.onTranscribe});
+
+  @override
+  final String engineName;
+
+  final TranscriptionResult? result;
+  final Future<void> Function()? onTranscribe;
+
+  final List<TranscriptionRequest> requests = [];
+  int releaseCalls = 0;
+  bool released = false;
+
+  final StreamController<TranscriptionProgress> _progressController =
+      StreamController<TranscriptionProgress>.broadcast();
+
+  @override
+  bool get isRunning => false;
+
+  @override
+  Stream<TranscriptionProgress> get progressStream =>
+      _progressController.stream;
+
+  @override
+  Future<TranscriptionResult> transcribe(TranscriptionRequest request) async {
+    requests.add(request);
+    if (onTranscribe != null) await onTranscribe!();
+    final value = result;
+    if (value == null) {
+      throw const TranscriptionException('Fake result not configured');
+    }
+    return value;
+  }
+
+  @override
+  int? get lastProcessExitCode => 0;
+
+  @override
+  Future<void> releaseEngineResources() async {
+    releaseCalls++;
+    released = true;
+  }
+
+  @override
+  Future<void> cancel() async {}
+
+  @override
+  Future<void> dispose() async {
+    await _progressController.close();
+  }
 }
 
 TranscriptionRequest _request(
   String outputDirectory, {
   TranscriptionEngineOrder engineOrder = TranscriptionEngineOrder.qwenPrimary,
+  TranscriptionMode mode = TranscriptionMode.highestQuality,
   String? qwenModelPath,
   String? qwenAlignerModelPath,
   String? whisperModelPath,
@@ -2567,7 +2762,7 @@ TranscriptionRequest _request(
         : null,
     outputDirectory: outputDirectory,
     config: TranscriptionConfig(
-      mode: TranscriptionMode.highestQuality,
+      mode: mode,
       engineOrder: engineOrder,
       maxFallbackSegments: maxFallbackSegments,
       qwenExecutable: qwenExecutable,

@@ -1437,3 +1437,35 @@
   `test/windows_acceptance/real_song_acceptance_test.dart`、
   `tools/asr_audio_probe.py`（退出码契约 + cer）、验收 skill。
 - 状态：生效。
+
+## D-085 引擎运行证据取自真实生命周期，模型串行驻留
+
+- 日期：2026-12-11
+- 背景：PR #551 Windows 真实歌曲复测发现：验收报告从 `generatedBy` 反推引擎
+  状态，把"Qwen 主识别成功后的 Whisper 全曲第二意见（含融合）"误报为
+  SKIPPED；第二意见执行期间 Qwen 运行时常驻（10 分钟闲置定时器）与
+  whisper-cli 形成内存叠加（可用内存 8.3GB→3.91GB）。L4 的语言、最少行数、
+  非单调起始三项只记录不置信；`_nestedWords` 静默跳过异常；置信度统计把
+  无分数行混入"低置信度待复核"。
+- 决定：
+  1. 引擎状态只来自实际调用生命周期（`AsrEngineRunRecord` 账本：
+     NOT_STARTED/STARTED/COMPLETED/SKIPPED/FAILED + 跳过原因/起止/耗时/
+     退出码/有效结果/是否融合/是否触发 fallback）；进程已启动绝不报
+     SKIPPED；失败保留证据；账本随结果元数据发布并被验收报告直接读取。
+  2. 串行驻留：第二引擎加载前释放第一引擎运行时（`AsrEngineRuntimeControl`），
+     任务结束全部释放；保留双引擎能力（含全曲第二意见），不强制单引擎，
+     资源由调度控制；驱动侧提供进程/RAM 采样与残留进程证据。
+  3. L4 门控改为纯函数评估 + 实际断言 + 逐门行报告；未执行=NOT_RUN，
+     永不算 PASS；报告状态由断言结果决定。
+  4. 时间戳契约：嵌套词异常全部计数（缺时/负值/倒置/零长/疑似单位/
+     越界/空文本/非对象），修复结果与原始异常分别记录；单位判定只看
+     最终选中字段，别名不一致计入 `aliasTimeMismatch`；保留 D-083
+     keep+count 语义（越界项不删不夹）。
+  5. 置信度统计与编辑器 UI 同源：`hasConfidenceScore`、
+     `isLowConfidence(kLyricReviewConfidenceThreshold=70)`；无分数行
+     记 unscored，绝不等同低置信度；reviewRequired 分列原因。
+- 影响：`high_quality_transcription_service.dart`、qwen/whisper 引擎服务、
+  `qwen_timestamp_parser.dart`、`real_song_acceptance_test.dart` 及门控纯
+  函数、`windows_real_song_acceptance.ps1`（生命周期采样）。识别质量不变：
+  融合与排序策略保持原样，仅证据与资源生命周期收敛。
+- 状态：生效。

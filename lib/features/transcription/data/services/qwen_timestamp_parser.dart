@@ -19,6 +19,17 @@ class QwenTimestampDiagnostics {
     this.startsBeyondAudio = 0,
     this.endsBeyondAudio = 0,
     this.unitMismatch = 0,
+    this.nestedWordsMissingTime = 0,
+    this.nestedWordsNegativeTime = 0,
+    this.nestedWordsInvertedSpans = 0,
+    this.nestedWordsZeroLength = 0,
+    this.nestedWordsUnitSuspect = 0,
+    this.nestedWordsStartsBeyondAudio = 0,
+    this.nestedWordsEndsBeyondAudio = 0,
+    this.nestedWordsRepaired = 0,
+    this.nestedWordsNotAnObject = 0,
+    this.nestedWordsBlankText = 0,
+    this.aliasTimeMismatch = 0,
   });
 
   /// Timestamp items that were not JSON objects.
@@ -55,6 +66,52 @@ class QwenTimestampDiagnostics {
   /// (see [QwenTimestampParser] for the detection rule).
   final int unitMismatch;
 
+  /// Nested word timings (`words`/`tokens` inside a segment) whose start or
+  /// end was missing or not numeric. Skipped from the word spans, counted
+  /// here so the skip stays visible.
+  final int nestedWordsMissingTime;
+
+  /// Nested words with a negative start or end. Skipped and counted.
+  final int nestedWordsNegativeTime;
+
+  /// Nested words whose end preceded their start; normalised to zero length
+  /// and repaired downstream. The original anomaly stays in this counter.
+  final int nestedWordsInvertedSpans;
+
+  /// Nested words that arrived with (or were normalised to) no length and
+  /// were kept for [AlignerWordTimingRepair].
+  final int nestedWordsZeroLength;
+
+  /// Nested words skipped because their span looked like another time unit
+  /// (an end beyond ten times the audio length while the parent segment is
+  /// inside the audio). Reinterpreting them would fabricate times.
+  final int nestedWordsUnitSuspect;
+
+  /// Nested words starting after the audio ended (audio duration known).
+  /// Kept unchanged and counted (the D-083 flag-only rule).
+  final int nestedWordsStartsBeyondAudio;
+
+  /// Nested words whose end ran past the audio (audio duration known).
+  /// Kept unchanged and counted.
+  final int nestedWordsEndsBeyondAudio;
+
+  /// Nested words whose anomalous span (inverted or zero length) came back
+  /// from the repair with a positive length. Repaired results are counted
+  /// here; the original anomalies stay in their own counters above.
+  final int nestedWordsRepaired;
+
+  /// Nested entries that were not JSON objects. Skipped and counted.
+  final int nestedWordsNotAnObject;
+
+  /// Nested entries without usable text. Skipped and counted.
+  final int nestedWordsBlankText;
+
+  /// Items whose alias fields for the same role (e.g. `end` vs `finish`)
+  /// disagreed numerically. The selected alias wins and only the selected
+  /// value feeds the unit checks; the disagreement is recorded here instead
+  /// of being treated as a unit mismatch.
+  final int aliasTimeMismatch;
+
   Map<String, Object?> toJson() => {
     'notAnObject': notAnObject,
     'blankText': blankText,
@@ -66,6 +123,17 @@ class QwenTimestampDiagnostics {
     'startsBeyondAudio': startsBeyondAudio,
     'endsBeyondAudio': endsBeyondAudio,
     'unitMismatch': unitMismatch,
+    'nestedWordsMissingTime': nestedWordsMissingTime,
+    'nestedWordsNegativeTime': nestedWordsNegativeTime,
+    'nestedWordsInvertedSpans': nestedWordsInvertedSpans,
+    'nestedWordsZeroLength': nestedWordsZeroLength,
+    'nestedWordsUnitSuspect': nestedWordsUnitSuspect,
+    'nestedWordsStartsBeyondAudio': nestedWordsStartsBeyondAudio,
+    'nestedWordsEndsBeyondAudio': nestedWordsEndsBeyondAudio,
+    'nestedWordsRepaired': nestedWordsRepaired,
+    'nestedWordsNotAnObject': nestedWordsNotAnObject,
+    'nestedWordsBlankText': nestedWordsBlankText,
+    'aliasTimeMismatch': aliasTimeMismatch,
   };
 
   @override
@@ -186,6 +254,8 @@ class QwenTimestampParser {
     var zeroLengthWords = 0;
     var startsBeyondAudio = 0;
     var endsBeyondAudio = 0;
+    var aliasTimeMismatch = 0;
+    final nested = _NestedWordCounters();
 
     _Item? readItem(dynamic raw, {required bool segment}) {
       if (raw is! Map) {
@@ -193,6 +263,9 @@ class QwenTimestampParser {
         return null;
       }
       final item = Map<String, dynamic>.from(raw);
+      // Disagreeing aliases are a structure problem to record, not a unit
+      // mismatch: only the selected value (below) feeds the unit checks.
+      aliasTimeMismatch += _aliasDisagreement(item);
       final text = (item['text'] ?? item['word'])?.toString().trim();
       if (text == null || text.isEmpty) {
         blankText++;
@@ -261,9 +334,14 @@ class QwenTimestampParser {
     }
 
     // Milliseconds-as-seconds signature: one batch, one unit. If any raw
-    // item's end lands beyond ten times the audio length the whole batch is
-    // rejected loudly instead of reinterpreted.
+    // item's SELECTED end lands beyond ten times the audio length the whole
+    // batch is rejected loudly instead of reinterpreted. Only the selected
+    // alias feeds this check — the same selection `readItem` makes — so a
+    // stray unselected alias (e.g. `finish` in ms while `end` is seconds)
+    // can never trigger the unit alarm by itself; disagreements are counted
+    // as [aliasTimeMismatch] instead (pinned by the parser regression tests).
     var unitSuspect = false;
+    var aliasMismatches = 0;
     if (audioDuration != null && audioDuration > Duration.zero) {
       final limitSeconds = audioDuration.inMilliseconds / 1000 * 10;
       for (final candidates in [segmentCandidates, wordCandidates]) {
@@ -272,17 +350,15 @@ class QwenTimestampParser {
           for (final raw in candidate) {
             if (raw is! Map) continue;
             final item = Map<String, dynamic>.from(raw);
+            aliasMismatches += _aliasDisagreement(item);
             final end = _readSeconds(
               item['end'] ?? item['end_time'] ?? item['finish'],
             );
             if (end != null && end > limitSeconds) {
               unitSuspect = true;
-              break;
             }
           }
-          if (unitSuspect) break;
         }
-        if (unitSuspect) break;
       }
     }
 
@@ -296,7 +372,10 @@ class QwenTimestampParser {
       return QwenTimestampParseResult(
         segmentLines: const [],
         wordLines: const [],
-        diagnostics: QwenTimestampDiagnostics(unitMismatch: rejectedItems),
+        diagnostics: QwenTimestampDiagnostics(
+          unitMismatch: rejectedItems,
+          aliasTimeMismatch: aliasMismatches,
+        ),
         unitSuspect: true,
         inputSegmentItems: 0,
         inputWordItems: 0,
@@ -306,7 +385,10 @@ class QwenTimestampParser {
     final segments = readLevel(segmentCandidates, segment: true);
     final words = readLevel(wordCandidates, segment: false);
 
-    final segmentLines = [for (final item in segments) _segmentLine(item)];
+    final segmentLines = [
+      for (final item in segments)
+        _segmentLine(item, nested: nested, audioDuration: audioDuration),
+    ];
     final wordLines = _groupWords(words);
 
     return QwenTimestampParseResult(
@@ -322,6 +404,17 @@ class QwenTimestampParser {
         zeroLengthWords: zeroLengthWords,
         startsBeyondAudio: startsBeyondAudio,
         endsBeyondAudio: endsBeyondAudio,
+        nestedWordsMissingTime: nested.missingTime,
+        nestedWordsNegativeTime: nested.negativeTime,
+        nestedWordsInvertedSpans: nested.invertedSpans,
+        nestedWordsZeroLength: nested.zeroLength,
+        nestedWordsUnitSuspect: nested.unitSuspect,
+        nestedWordsStartsBeyondAudio: nested.startsBeyondAudio,
+        nestedWordsEndsBeyondAudio: nested.endsBeyondAudio,
+        nestedWordsRepaired: nested.repaired,
+        nestedWordsNotAnObject: nested.notAnObject,
+        nestedWordsBlankText: nested.blankText,
+        aliasTimeMismatch: aliasTimeMismatch,
       ),
       unitSuspect: false,
       inputSegmentItems: segments.length,
@@ -329,7 +422,11 @@ class QwenTimestampParser {
     );
   }
 
-  LyricLine _segmentLine(_Item item) {
+  LyricLine _segmentLine(
+    _Item item, {
+    required _NestedWordCounters nested,
+    required Duration? audioDuration,
+  }) {
     // The native response usually has no calibrated lexical confidence; see
     // [scoreAsrLine] for how a missing score stays visibly missing.
     final score = scoreAsrLine(
@@ -344,33 +441,84 @@ class QwenTimestampParser {
       endTime: item.end,
       confidence: score.value,
       confidenceSource: score.source,
-      words: _nestedWords(item.source),
+      words: _nestedWords(
+        item.source,
+        parentEnd: item.end,
+        audioDuration: audioDuration,
+        counters: nested,
+      ),
     );
   }
 
   /// Word timing nested in a segment (`words` / `tokens`), kept so karaoke
   /// export and splitting can use the aligner's real times.
-  List<LyricWordTiming> _nestedWords(Map<String, dynamic> raw) {
-    final nested = raw['words'] ?? raw['tokens'];
-    if (nested is! List) return const [];
+  ///
+  /// Every entry the contract skips or flags is counted in [counters]: the
+  /// anomalies are evidence, not noise. A repaired span is recorded apart
+  /// from the original anomaly that produced it.
+  List<LyricWordTiming> _nestedWords(
+    Map<String, dynamic> raw, {
+    required Duration parentEnd,
+    required Duration? audioDuration,
+    required _NestedWordCounters counters,
+  }) {
+    final entries = raw['words'] ?? raw['tokens'];
+    if (entries is! List) return const [];
     final items = <_Item>[];
-    for (final entry in nested) {
-      if (entry is! Map) continue;
+    for (final entry in entries) {
+      if (entry is! Map) {
+        counters.notAnObject++;
+        continue;
+      }
       final item = Map<String, dynamic>.from(entry);
       final text = (item['text'] ?? item['word'])?.toString().trim();
-      if (text == null || text.isEmpty) continue;
+      if (text == null || text.isEmpty) {
+        counters.blankText++;
+        continue;
+      }
       final start = _readSeconds(
         item['start'] ?? item['start_time'] ?? item['begin'],
       );
       final end = _readSeconds(
         item['end'] ?? item['end_time'] ?? item['finish'],
       );
-      if (start == null || end == null || start < 0 || end < 0) continue;
+      if (start == null || end == null) {
+        counters.missingTime++;
+        continue;
+      }
+      if (start < 0 || end < 0) {
+        counters.negativeTime++;
+        continue;
+      }
+      if (audioDuration != null && audioDuration > Duration.zero) {
+        final durationSeconds = audioDuration.inMilliseconds / 1000;
+        final unitLimit = durationSeconds * 10;
+        final parentSeconds = parentEnd.inMilliseconds / 1000;
+        // Nested span in another time unit while the parent segment is
+        // inside the audio: keep it out of the word spans and count it —
+        // reinterpreting the numbers would fabricate times.
+        if (end > unitLimit && parentSeconds <= unitLimit) {
+          counters.unitSuspect++;
+          continue;
+        }
+        // Beyond-audio spans stay unchanged and counted (D-083 flag-only).
+        if (start > durationSeconds + 1) counters.startsBeyondAudio++;
+        if (end > durationSeconds) counters.endsBeyondAudio++;
+      }
+      final startMs = (start * 1000).round();
+      var endMs = (end * 1000).round();
+      if (endMs < startMs) {
+        counters.invertedSpans++;
+        endMs = startMs;
+      }
+      if (endMs == startMs) {
+        counters.zeroLength++;
+      }
       items.add(
         _Item(
           text: text,
-          start: Duration(milliseconds: (start * 1000).round()),
-          end: Duration(milliseconds: (end * 1000).round()),
+          start: Duration(milliseconds: startMs),
+          end: Duration(milliseconds: endMs),
           confidence: _readConfidence(item),
           source: item,
         ),
@@ -381,6 +529,16 @@ class QwenTimestampParser {
       for (final item in items)
         AlignedWord(text: item.text, start: item.start, end: item.end),
     ]).words;
+    // Count repairs separately: the original anomaly stays in its counter
+    // above, and the repaired span is recorded here.
+    if (repaired.length == items.length) {
+      for (var index = 0; index < items.length; index++) {
+        final anomalous = items[index].end <= items[index].start;
+        if (anomalous && repaired[index].end > repaired[index].start) {
+          counters.repaired++;
+        }
+      }
+    }
     if (repaired.length != items.length) {
       return List.unmodifiable([
         for (final item in items)
@@ -559,4 +717,45 @@ class _Item {
 
   /// The raw JSON map, kept for nested word timings in segments.
   final Map<String, dynamic> source;
+}
+
+/// Per-parse counters for word timings nested inside segments. Every entry
+/// `_nestedWords` skips or flags lands here; nothing is skipped silently.
+class _NestedWordCounters {
+  int notAnObject = 0;
+  int blankText = 0;
+  int missingTime = 0;
+  int negativeTime = 0;
+  int invertedSpans = 0;
+  int zeroLength = 0;
+  int unitSuspect = 0;
+  int startsBeyondAudio = 0;
+  int endsBeyondAudio = 0;
+  int repaired = 0;
+}
+
+/// Counts one item when its alias fields for the same role (start or end)
+/// carry numerically disagreeing values. The disagreement is a structure
+/// problem to record in diagnostics — never a unit-mismatch verdict, which
+/// only the selected field may give.
+int _aliasDisagreement(Map<String, dynamic> item) {
+  const startRoles = ['start', 'start_time', 'begin'];
+  const endRoles = ['end', 'end_time', 'finish'];
+  for (final roles in [startRoles, endRoles]) {
+    final values = <double>[];
+    for (final role in roles) {
+      final value = QwenTimestampParser._readSeconds(item[role]);
+      if (value != null) values.add(value);
+    }
+    if (values.length < 2) continue;
+    var low = values.first;
+    var high = values.first;
+    for (final value in values) {
+      if (value < low) low = value;
+      if (value > high) high = value;
+    }
+    final tolerance = (high.abs() * 0.02).clamp(0.05, double.infinity);
+    if (high - low > tolerance) return 1;
+  }
+  return 0;
 }

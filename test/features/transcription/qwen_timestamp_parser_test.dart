@@ -258,6 +258,126 @@ void main() {
     });
   });
 
+  group('QwenTimestampParser nested-word and alias diagnostics', () {
+    test('nested word anomalies are counted, never silently skipped', () {
+      final result = parser.parse({
+        'segments': [
+          {
+            'text': 'hello world',
+            'start': 0.0,
+            'end': 3.0,
+            'words': [
+              {'text': 'hello', 'start': 0.0, 'end': 1.0},
+              {'text': 'world', 'start': 1.2},
+              {'text': 'bad', 'start': -0.5, 'end': 1.0},
+              {'text': '', 'start': 1.5, 'end': 1.7},
+              42,
+            ],
+          },
+        ],
+      }, audioDuration: audio);
+      final d = result.diagnostics;
+      expect(d.nestedWordsMissingTime, 1);
+      expect(d.nestedWordsNegativeTime, 1);
+      expect(d.nestedWordsBlankText, 1);
+      expect(d.nestedWordsNotAnObject, 1);
+      final line = result.segmentLines.single;
+      expect(line.words.map((word) => word.text), ['hello']);
+    });
+
+    test('nested inverted and zero-length words are counted and repaired', () {
+      final result = parser.parse({
+        'segments': [
+          {
+            'text': 'a b c',
+            'start': 0.0,
+            'end': 3.0,
+            'words': [
+              {'text': 'a', 'start': 0.0, 'end': 1.0},
+              {'text': 'b', 'start': 1.5, 'end': 1.2},
+              {'text': 'c', 'start': 2.0, 'end': 2.0},
+            ],
+          },
+        ],
+      }, audioDuration: audio);
+      final d = result.diagnostics;
+      // The inverted span is the original anomaly; after normalising it is
+      // also zero length, matching the top-level contract counters.
+      expect(d.nestedWordsInvertedSpans, 1);
+      expect(d.nestedWordsZeroLength, 2);
+      // Repairs are recorded apart from the original anomalies above.
+      expect(d.nestedWordsRepaired, 2);
+      final line = result.segmentLines.single;
+      expect(line.words, hasLength(3));
+    });
+
+    test('nested beyond-audio spans are kept and counted', () {
+      final result = parser.parse({
+        'segments': [
+          {
+            'text': 'past',
+            'start': 240.0,
+            'end': 250.0,
+            'words': [
+              {'text': 'past', 'start': 246.5, 'end': 255.0},
+            ],
+          },
+        ],
+      }, audioDuration: audio);
+      final d = result.diagnostics;
+      expect(d.nestedWordsStartsBeyondAudio, 1);
+      expect(d.nestedWordsEndsBeyondAudio, 1);
+      final line = result.segmentLines.single;
+      expect(line.words, hasLength(1));
+    });
+
+    test('nested ms-unit spans are skipped and counted, not reinterpreted', () {
+      final result = parser.parse({
+        'segments': [
+          {
+            'text': 'hello',
+            'start': 0.0,
+            'end': 3.0,
+            'words': [
+              {'text': 'ms', 'start': 1500.0, 'end': 3000.0},
+            ],
+          },
+        ],
+      }, audioDuration: audio);
+      expect(result.unitSuspect, isFalse);
+      final d = result.diagnostics;
+      expect(d.nestedWordsUnitSuspect, 1);
+      expect(result.segmentLines.single.words, isEmpty);
+    });
+
+    test('an unselected ms alias never triggers the unit alarm', () {
+      final result = parser.parse({
+        'segments': [
+          {'text': 'hello', 'start': 0.0, 'end': 3.0, 'finish': 3000.0},
+        ],
+      }, audioDuration: audio);
+      expect(result.unitSuspect, isFalse);
+      expect(result.diagnostics.unitMismatch, 0);
+      // The disagreement is recorded instead of being read as a unit error.
+      expect(result.diagnostics.aliasTimeMismatch, 1);
+      expect(result.segmentLines, hasLength(1));
+      expect(result.segmentLines.single.endTime, const Duration(seconds: 3));
+    });
+
+    test('a selected ms field still trips the alarm, aliases recorded', () {
+      final result = parser.parse({
+        'segments': [
+          {'text': 'hello', 'end_time': 3000.0, 'finish': 3.0, 'start': 0.0},
+        ],
+      }, audioDuration: audio);
+      // The SELECTED end is 3000 s: the batch unit verdict stands. The
+      // disagreeing alias is recorded but never changes that verdict.
+      expect(result.unitSuspect, isTrue);
+      expect(result.diagnostics.unitMismatch, greaterThan(0));
+      expect(result.diagnostics.aliasTimeMismatch, 1);
+    });
+  });
+
   group('QwenTimestampParser downstream business behaviour', () {
     test(
       'nested word timings in segment rows survive for karaoke consumers',

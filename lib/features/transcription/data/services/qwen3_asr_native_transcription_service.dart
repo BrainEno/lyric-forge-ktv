@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../../../lyrics/domain/proofreading/forced_alignment_proofread_service.dart';
 import '../../../project/domain/models/lyric_document.dart';
+import '../../domain/models/asr_engine_run_record.dart';
 import '../../domain/models/qwen_decode_budget.dart';
 import '../../domain/models/qwen_recognition_context.dart';
 import '../../domain/models/stereo_downmix.dart';
@@ -16,7 +17,8 @@ import 'forced_alignment_http_client.dart';
 import 'qwen_runtime_session.dart';
 import 'qwen_timestamp_parser.dart';
 
-class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
+class Qwen3AsrNativeTranscriptionService
+    implements TranscriptionService, AsrEngineRuntimeControl {
   Qwen3AsrNativeTranscriptionService({
     AsrProcessSupervisor? processSupervisor,
     QwenRuntimeLauncher? runtimeLauncher,
@@ -53,6 +55,25 @@ class Qwen3AsrNativeTranscriptionService implements TranscriptionService {
   ForcedAlignmentHttpClient? _activeAlignmentClient;
   Process? _activeToolProcess;
   Timer? _idleShutdownTimer;
+
+  @override
+  String get engineName => 'qwen3-asr';
+
+  /// The managed runtime is a long-lived server without a per-run exit
+  /// code; only [releaseEngineResources] ends the process.
+  @override
+  int? get lastProcessExitCode => null;
+
+  /// Serial-residency support: stops the native runtime server and cancels
+  /// the idle-shutdown timer, so the model's memory returns to the OS now
+  /// instead of after the idle window. Idempotent and safe to call whether
+  /// or not the engine has run.
+  @override
+  Future<void> releaseEngineResources() async {
+    _idleShutdownTimer?.cancel();
+    _idleShutdownTimer = null;
+    await _stopServer();
+  }
 
   String? _serverKey;
 

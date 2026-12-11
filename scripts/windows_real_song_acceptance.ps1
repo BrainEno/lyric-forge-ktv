@@ -259,9 +259,16 @@ try {
         }
       }
     } else {
+      # Name only the preconditions that are actually missing: a skip
+      # reason that contradicts the recorded preconditions is false
+      # evidence (e.g. blaming python/ffmpeg when both are present).
+      $missing = @()
+      if (-not $preconditions["separatorBundle"]) { $missing += "separator bundle" }
+      if (-not $preconditions["python"]) { $missing += "python" }
+      if (-not $preconditions["ffmpeg"]) { $missing += "ffmpeg" }
       $report.rows["cpu-comparison"] = [ordered]@{
         status = "NOT_RUN"
-        reason = "separator bundle, python or ffmpeg missing; the serial CPU/DML comparison cannot run"
+        reason = ("the serial CPU/DML comparison cannot run; missing: " + ($missing -join ", "))
       }
       $report.rows["directml"] = [ordered]@{ status = "NOT_RUN"; reason = "no separation ran" }
     }
@@ -290,10 +297,53 @@ try {
     $env:LYRIC_FORGE_MIN_LINES = "$MinLines"
     $env:LYRIC_FORGE_SAMPLE_ID = $sampleId
 
+    # --- Lifecycle evidence sampler (P0-B) -----------------------------
+    # Samples ASR engine processes and free RAM while the run executes so
+    # co-residency and post-task leftovers are measured, not guessed.
+    # Best-effort: sampler trouble never fails the acceptance run.
+    $sampleFile = Join-Path $runTemp "lifecycle_samples.jsonl"
+    $stopFlag = Join-Path $runTemp "lifecycle_stop.flag"
+    $sampler = $null
+    try {
+      New-Item -ItemType File -Path $stopFlag -Force | Out-Null
+      $sampler = Start-Job -Name "lifecycle-sampler" -ScriptBlock {
+        param($outFile, $stopFile)
+        while (Test-Path $stopFile) {
+          $qwen = @(Get-Process -Name "qwen3-asr*" -ErrorAction SilentlyContinue)
+          $whisper = @(Get-Process -Name "whisper*" -ErrorAction SilentlyContinue)
+          $row = [ordered]@{
+            t = (Get-Date).ToString("o")
+            freeRamMb = [math]::Round(
+              (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
+            qwen = @($qwen | ForEach-Object {
+              [ordered]@{ id = $_.Id; wsMb = [math]::Round($_.WorkingSet64 / 1MB) }
+            })
+            whisper = @($whisper | ForEach-Object {
+              [ordered]@{ id = $_.Id; wsMb = [math]::Round($_.WorkingSet64 / 1MB) }
+            })
+          }
+          Add-Content -Path $outFile -Value ($row | ConvertTo-Json -Compress -Depth 5)
+          Start-Sleep -Seconds 3
+        }
+      } -ArgumentList $sampleFile, $stopFlag
+    } catch {
+      $sampler = $null
+    }
+
     $started = Get-Date
     & flutter test test/windows_acceptance/real_song_acceptance_test.dart --reporter expanded
     $testExit = $LASTEXITCODE
     $elapsed = (Get-Date) - $started
+
+    # Stop the sampler and summarise what it saw.
+    try {
+      if (Test-Path $stopFlag) { Remove-Item -Force $stopFlag -ErrorAction SilentlyContinue }
+      if ($null -ne $sampler) {
+        Wait-Job $sampler -Timeout 15 | Out-Null
+        Receive-Job $sampler -ErrorAction SilentlyContinue | Out-Null
+        Remove-Job $sampler -Force -ErrorAction SilentlyContinue
+      }
+    } catch { }
 
     # Double check: exit code AND the report content must agree.
     $acceptancePath = Join-Path $ReportDir "acceptance_report.json"
@@ -322,8 +372,8 @@ try {
       }
       # Lift the per-stage evidence the test recorded.
       if ($acceptance.evidence) {
-        foreach ($key in @("stem-audit", "fallback", "whisper", "qwen",
-                           "language-detection", "forced-english")) {
+        foreach ($key in @("recognition", "stem-audit", "fallback", "whisper",
+                           "qwen", "language-detection", "forced-english")) {
           if ($acceptance.evidence.$key) { $report.rows[$key] = $acceptance.evidence.$key }
         }
       }
@@ -333,6 +383,36 @@ try {
         exitCode = $testExit
         reason = "no acceptance report was written"
       }
+    }
+
+    # Lifecycle evidence: what the sampler saw, plus anything still alive
+    # after the task. Load/unload durations live in each engineRun record
+    # inside acceptance_report.json (elapsedMs / releaseMs / exitCode).
+    $samples = @()
+    if (Test-Path $sampleFile) {
+      foreach ($line in @(Get-Content $sampleFile -ErrorAction SilentlyContinue)) {
+        try { $samples += ($line | ConvertFrom-Json) } catch { }
+      }
+    }
+    $leftover = @()
+    foreach ($proc in @(Get-Process -Name "qwen3-asr*", "whisper*" -ErrorAction SilentlyContinue)) {
+      $leftover += [ordered]@{ name = $proc.ProcessName; id = $proc.Id }
+    }
+    $qwenSamples = @($samples | Where-Object { @($_.qwen).Count -gt 0 }).Count
+    $whisperSamples = @($samples | Where-Object { @($_.whisper).Count -gt 0 }).Count
+    $coSamples = @($samples | Where-Object {
+      (@($_.qwen).Count -gt 0) -and (@($_.whisper).Count -gt 0)
+    }).Count
+    $report.rows["lifecycle"] = [ordered]@{
+      status = $(if ($samples.Count -gt 0) { "PASS" } else { "NOT_RUN" })
+      sampleCount = $samples.Count
+      sampleIntervalSeconds = 3
+      qwenResidentSamples = $qwenSamples
+      whisperResidentSamples = $whisperSamples
+      coResidencySamples = $coSamples
+      coResidencyObserved = ($coSamples -gt 0)
+      leftoverProcessesAfterTask = $leftover
+      note = "engine start/end/elapsed/exit-code/unload timings live in the engineRun records inside acceptance_report.json"
     }
 
     # CER/WER only with hand-verified reference lyrics.
