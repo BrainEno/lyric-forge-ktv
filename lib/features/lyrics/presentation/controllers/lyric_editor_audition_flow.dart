@@ -107,19 +107,20 @@ class LyricEditorAuditionFlow {
         audioAsset == null ||
         index < 0 ||
         index >= document.lines.length) {
+      // A click must never do nothing: say why instead of failing silently.
+      showMessage(LyricReviewStrings.auditionLineUnavailable);
       return;
     }
 
-    final line = document.lines[index];
-    final window = windowFor(
-      project,
-      audioAsset,
-      start: line.startTime,
-      end: line.endTime,
-      globalOffset: document.globalOffset ?? Duration.zero,
-    );
-
     try {
+      final line = document.lines[index];
+      final window = windowFor(
+        project,
+        audioAsset,
+        start: line.startTime,
+        end: line.endTime,
+        globalOffset: document.globalOffset ?? Duration.zero,
+      );
       final result = await audition.toggle(
         request: _request(project, document, index, window),
         prepare: () => _prepare(project, audioAsset),
@@ -224,18 +225,25 @@ class LyricEditorAuditionFlow {
         audioAsset == null ||
         lineIndex < 0 ||
         lineIndex >= document.lines.length) {
+      // Same contract as the row button: never swallow a click silently.
+      showMessage(LyricReviewStrings.auditionLineUnavailable);
       return;
     }
 
-    final window = windowFor(
-      project,
-      audioAsset,
-      start: token.interval.start,
-      end: token.interval.end,
-      globalOffset: document.globalOffset ?? Duration.zero,
-      preRoll: const Duration(milliseconds: 250),
-    );
-    await _start(project, lineIndex, document, audioAsset, window);
+    try {
+      final window = windowFor(
+        project,
+        audioAsset,
+        start: token.interval.start,
+        end: token.interval.end,
+        globalOffset: document.globalOffset ?? Duration.zero,
+        preRoll: const Duration(milliseconds: 250),
+      );
+      await _start(project, lineIndex, document, audioAsset, window);
+    } catch (error) {
+      if (!isMounted()) return;
+      showMessage('${LyricReviewStrings.auditionErrorPrefix}$error');
+    }
   }
 
   /// The editor-wide play / pause. Before this project is in the queue it

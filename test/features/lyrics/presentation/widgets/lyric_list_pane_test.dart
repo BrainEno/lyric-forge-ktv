@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyric_forge_ktv/features/lyrics/domain/models/lyric_review_queue.dart';
+import 'package:lyric_forge_ktv/features/lyrics/presentation/lyric_review_strings.dart';
 import 'package:lyric_forge_ktv/features/lyrics/domain/services/lyric_review_decision_service.dart';
 import 'package:lyric_forge_ktv/features/lyrics/domain/services/lyric_review_priority_service.dart';
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_editor_review_controls.dart';
@@ -53,6 +54,7 @@ void main() {
     Size? viewport,
     VoidCallback? onShowAllLines,
     int? selectedLine,
+    ValueChanged<int>? onPreviewLine,
   }) {
     return MaterialApp(
       builder: viewport == null
@@ -82,7 +84,7 @@ void main() {
             focusRequestId: 0,
             focusLineIndex: null,
             fallbackCandidateFor: (_) => candidate,
-            onPreviewLine: null,
+            onPreviewLine: onPreviewLine,
             onInsertedLineFocus: (_) {},
             onSelectLine: selected.add,
             onUpdateLine: (_, _) {},
@@ -101,6 +103,24 @@ void main() {
     expect(find.text('第 1 行'), findsOneWidget);
     expect(find.text('第 2 行'), findsOneWidget);
     expect(find.text('第 3 行'), findsOneWidget);
+  });
+
+  testWidgets('行左侧试听键把点击交给 onPreviewLine', (tester) async {
+    final previews = <int>[];
+    await tester.pumpWidget(
+      host(
+        document: _document(3),
+        visibleIndices: [0, 1, 2],
+        onPreviewLine: previews.add,
+      ),
+    );
+
+    await tester.tap(
+      find.byTooltip(LyricReviewStrings.auditionPlayTooltip).first,
+    );
+    await tester.pump();
+
+    expect(previews, [0]);
   });
 
   testWidgets('review priority tooltip maps stable reason codes to UI labels', (

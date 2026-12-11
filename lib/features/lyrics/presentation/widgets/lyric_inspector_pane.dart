@@ -365,7 +365,7 @@ class _LineInspectorState extends State<LineInspector> {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: AppSpacing.xs),
                     Text(
                       '${formatLyricDuration(_workingLine.startTime)} → ${formatLyricDuration(_workingLine.endTime)} · ${formatCompactLyricDuration(duration)}',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(

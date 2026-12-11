@@ -20,6 +20,8 @@
 
 ## Recent work areas
 
+- **Editor strip spacing and row audition (2026-12-11):** the 校对 page control strip is grouped (playback / review / timing / proofreading) with the D-087 `AppSpacing` group rhythm and token-only padding; the row audition button now loads the audio before playing, so a restored session (queue filled, nothing loaded) no longer leaves it dead, and every audition click ends in playback or a visible message. See the [2026-12-11 14:30 entry](log/entries/2026-12-11-1430-editor-strip-spacing-and-row-audition-fix.md).
+
 - **Reference ForcedAligner review (#319):** V2 supports separately selected reference alignment times and bounded absolute-time audition on the verified active local audio source; audio/project checks are point-in-time, and real-audio accuracy and native accessibility remain open.
 
 - **Automatic V2 evidence (#319):** a metadata-only preview preselects a complete, source-hashed single-input pair when its primary matches the current draft; the user-confirmed load still rechecks project revision, selected audio bytes, offsets, engines, and draft. For Whisper secondary runs, the bounded raw-JSON parser is shared with recognition and its artifact is used only when every parsed line matches the verified embedded snapshot; missing or stale artifacts fall back to that snapshot. Non-matching drafts and complete chunk snapshots remain explicitly read-only and never enter current-draft consensus. The preview is not authorization, file lock, model verification, or evidence of recognition accuracy; real-song validation keeps #319 open.

@@ -82,9 +82,9 @@ class LyricEditorToolbar extends StatelessWidget {
     return Container(
       padding: EdgeInsets.fromLTRB(
         horizontalPadding,
-        AppSpacing.sm,
+        AppSpacing.md,
         horizontalPadding,
-        AppSpacing.sm,
+        AppSpacing.md,
       ),
       decoration: BoxDecoration(
         color: AppColors.bgElevated,
@@ -98,88 +98,95 @@ class LyricEditorToolbar extends StatelessWidget {
             language: document.language,
             review: review.queue,
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.md),
           Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.md,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SizedBox(
-                width: spec.minimumInteractiveExtent,
-                height: spec.minimumInteractiveExtent,
-                child: IconButton(
-                  tooltip: player.isPlaying ? '暂停试听' : '继续试听',
-                  onPressed: player.onToggle,
-                  icon: Icon(
-                    player.isPlaying
-                        ? Icons.pause_circle_filled_rounded
-                        : Icons.play_circle_fill_rounded,
+              _controlGroup([
+                SizedBox(
+                  width: spec.minimumInteractiveExtent,
+                  height: spec.minimumInteractiveExtent,
+                  child: IconButton(
+                    tooltip: player.isPlaying ? '暂停试听' : '继续试听',
+                    onPressed: player.onToggle,
+                    icon: Icon(
+                      player.isPlaying
+                          ? Icons.pause_circle_filled_rounded
+                          : Icons.play_circle_fill_rounded,
+                    ),
                   ),
                 ),
-              ),
-              if (!player.belongsToProject)
-                Text(
-                  '尚未开始试听',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: AppColors.textSecondary,
+                if (!player.belongsToProject)
+                  Text(
+                    '尚未开始试听',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
+              ]),
+              _controlGroup([
+                LyricSuggestedReviewChip(
+                  selected: review.filter == LyricReviewFilter.suggested,
+                  queue: review.queue,
+                  onChanged: review.onFilterChanged,
                 ),
-              LyricSuggestedReviewChip(
-                selected: review.filter == LyricReviewFilter.suggested,
-                queue: review.queue,
-                onChanged: review.onFilterChanged,
-              ),
-              FilterChip(
-                selected: review.followPlayback,
-                onSelected: review.onFollowPlaybackChanged,
-                avatar: Icon(
-                  review.followPlayback
-                      ? Icons.my_location_rounded
-                      : Icons.location_disabled_rounded,
-                  size: 16,
+                FilterChip(
+                  selected: review.followPlayback,
+                  onSelected: review.onFollowPlaybackChanged,
+                  avatar: Icon(
+                    review.followPlayback
+                        ? Icons.my_location_rounded
+                        : Icons.location_disabled_rounded,
+                    size: 16,
+                  ),
+                  tooltip: LyricListFollowStrings.tooltip,
+                  label: const Text('跟随播放'),
                 ),
-                tooltip: LyricListFollowStrings.tooltip,
-                label: const Text('跟随播放'),
-              ),
+                if (review.filter == LyricReviewFilter.suggested)
+                  Tooltip(
+                    message: LyricReviewStrings.loopCurrentLineHelp,
+                    child: FilterChip(
+                      selected: audition.loopCurrentLine,
+                      onSelected: audition.onLoopCurrentLineChanged,
+                      avatar: const Icon(Icons.repeat_rounded, size: 16),
+                      label: const Text(
+                        LyricReviewStrings.loopCurrentLineLabel,
+                      ),
+                    ),
+                  ),
+              ]),
               _OffsetMenu(offset: offset, onChanged: onUpdateOffset),
-              if (review.filter == LyricReviewFilter.suggested)
-                Tooltip(
-                  message: LyricReviewStrings.loopCurrentLineHelp,
-                  child: FilterChip(
-                    selected: audition.loopCurrentLine,
-                    onSelected: audition.onLoopCurrentLineChanged,
-                    avatar: const Icon(Icons.repeat_rounded, size: 16),
-                    label: const Text(LyricReviewStrings.loopCurrentLineLabel),
-                  ),
-                ),
               // A static label while a pass runs: a spinner here would keep
               // the editor animating behind every proofreading dialog.
-              if (showProofreadMenu &&
-                  (proofread.autoProofreadRunning ||
-                      proofread.onAutoProofread != null))
-                Tooltip(
-                  message: AutoProofreadStrings.tooltip,
-                  child: FilledButton.icon(
-                    onPressed: proofread.onAutoProofread,
-                    icon: Icon(
-                      proofread.autoProofreadRunning
-                          ? Icons.hourglass_top_rounded
-                          : Icons.bolt_rounded,
-                      size: 18,
-                    ),
-                    label: Text(
-                      proofread.autoProofreadRunning
-                          ? AutoProofreadStrings.runningLabel
-                          : AutoProofreadStrings.actionTitle,
-                    ),
-                  ),
-                ),
               if (showProofreadMenu)
-                LyricProofreadMenuButton.forActions(proofread),
+                _controlGroup([
+                  if (proofread.autoProofreadRunning ||
+                      proofread.onAutoProofread != null)
+                    Tooltip(
+                      message: AutoProofreadStrings.tooltip,
+                      child: FilledButton.icon(
+                        onPressed: proofread.onAutoProofread,
+                        icon: Icon(
+                          proofread.autoProofreadRunning
+                              ? Icons.hourglass_top_rounded
+                              : Icons.bolt_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          proofread.autoProofreadRunning
+                              ? AutoProofreadStrings.runningLabel
+                              : AutoProofreadStrings.actionTitle,
+                        ),
+                      ),
+                    ),
+                  LyricProofreadMenuButton.forActions(proofread),
+                ]),
             ],
           ),
           if (player.belongsToProject) ...[
-            const SizedBox(height: AppSpacing.xs),
+            const SizedBox(height: AppSpacing.md),
             SeekableProgressBar(
               state: player.state,
               onSeek: player.onSeek,
@@ -190,6 +197,15 @@ class LyricEditorToolbar extends StatelessWidget {
       ),
     );
   }
+
+  /// Controls that act as one group: `AppSpacing.sm` inside, while the
+  /// strip's [Wrap] separates groups by `AppSpacing.md`.
+  static Widget _controlGroup(List<Widget> children) => Wrap(
+    spacing: AppSpacing.sm,
+    runSpacing: AppSpacing.sm,
+    crossAxisAlignment: WrapCrossAlignment.center,
+    children: children,
+  );
 }
 
 /// The editor actions that are not used on every line.
@@ -490,7 +506,7 @@ class _OverflowLabel extends StatelessWidget {
         Text(title, style: theme.textTheme.bodyMedium),
         if (detail != null)
           Padding(
-            padding: const EdgeInsets.only(top: 2),
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
             child: Text(
               detail,
               style: theme.textTheme.labelSmall?.copyWith(

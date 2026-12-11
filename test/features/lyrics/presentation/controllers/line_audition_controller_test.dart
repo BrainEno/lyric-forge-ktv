@@ -78,10 +78,23 @@ void main() {
       expect(session.playItemCalls, 1);
     });
 
-    test('队列已经是本工程时不再重复装载', () async {
+    test('队列是本工程且播放器已装载音源时不再重复装载', () async {
+      audio.markLoaded();
+
       await controller.start(request: request, prepare: prepareProject);
 
       expect(session.playItemCalls, 0);
+    });
+
+    test('队列是本工程但播放器没装载音源时仍先装载', () async {
+      // A restored session has the queue but no loaded audio; skipping the
+      // load made the row button dead (seek only stashed the target and
+      // play() waited for a source that never arrived).
+      await controller.start(request: request, prepare: prepareProject);
+
+      expect(session.playItemCalls, 1);
+      expect(session.seeks, <Duration>[const Duration(seconds: 10)]);
+      expect(audio.isPlaying, isTrue);
     });
 
     test('时间窗无效时不播放，并清掉旧的试听', () async {
@@ -463,6 +476,11 @@ class _FakeAudioPlayer implements AudioPlayerService {
     position = value;
     _state = _state.copyWith(position: value);
     _positions.add(value);
+  }
+
+  /// A loaded source: real playback has a known duration before play.
+  void markLoaded([Duration duration = const Duration(minutes: 4)]) {
+    _state = _state.copyWith(duration: duration);
   }
 
   @override
