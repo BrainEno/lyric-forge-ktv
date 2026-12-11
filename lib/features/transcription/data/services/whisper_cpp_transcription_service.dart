@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../../project/domain/models/lyric_document.dart';
+import '../../domain/models/asr_engine_run_record.dart';
 import '../../domain/models/qwen_decode_budget.dart'
     show normalizedPcmWavDuration;
 import '../../domain/models/stereo_downmix.dart';
@@ -20,7 +21,8 @@ const String kWhisperDecodingMetadataKey = 'whisperDecoding';
 /// Metadata key holding what the cross-segment loop check found and did.
 const String kWhisperLoopRecoveryMetadataKey = 'whisperLoopRecovery';
 
-class WhisperCppTranscriptionService implements TranscriptionService {
+class WhisperCppTranscriptionService
+    implements TranscriptionService, AsrEngineRuntimeControl {
   WhisperCppTranscriptionService({
     AsrProcessSupervisor? processSupervisor,
     bool? isWindows,
@@ -866,6 +868,7 @@ class WhisperCppTranscriptionService implements TranscriptionService {
       );
 
       _throwIfCancelled();
+      _lastProcessExitCode = result.exitCode;
       return _ProcessResult(
         exitCode: result.exitCode,
         stderrTail: result.stderrTail.join('\n'),
@@ -897,6 +900,27 @@ class WhisperCppTranscriptionService implements TranscriptionService {
 
   void _throwIfCancelled() {
     if (_cancelRequested) throw const _CancelledException();
+  }
+
+  /// Exit code of the most recent whisper-cli child process.
+  int? _lastProcessExitCode;
+
+  @override
+  String get engineName => 'whisper';
+
+  @override
+  int? get lastProcessExitCode => _lastProcessExitCode;
+
+  /// Serial-residency support: whisper-cli runs as per-inference children,
+  /// so there is no resident model to unload. A stray active child is
+  /// destroyed; the call is idempotent and safe with or without a run.
+  @override
+  Future<void> releaseEngineResources() async {
+    final process = _activeProcess;
+    if (process != null) {
+      _activeProcess = null;
+      await _processSupervisor.terminate(process);
+    }
   }
 
   @override

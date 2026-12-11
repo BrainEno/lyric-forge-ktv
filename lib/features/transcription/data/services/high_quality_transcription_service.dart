@@ -5,6 +5,7 @@ import '../../../lyrics/domain/models/secondary_only_suggestion.dart';
 import '../../../project/domain/models/lyric_document.dart';
 import '../../domain/models/independent_asr_evidence.dart';
 import '../../domain/models/fusion_timing_evidence.dart';
+import '../../domain/models/asr_engine_run_record.dart';
 import '../../domain/models/stereo_downmix.dart';
 import '../../domain/models/transcription_degradation.dart';
 import '../../domain/models/transcription_model_identity.dart';
@@ -58,6 +59,17 @@ class HighQualityTranscriptionService implements TranscriptionService {
   /// What the last shared-input build decided, for result metadata.
   StereoDownmixDecision? _sharedDownmixDecision;
 
+  /// Per-engine run evidence of the latest [transcribe] call, written from
+  /// the real call lifecycle — never inferred from `generatedBy`.
+  AsrEngineRunRecorder _runs = AsrEngineRunRecorder();
+
+  /// Engines already released during the current call (release is
+  /// idempotent, but the unload time is only recorded once).
+  final Set<String> _releasedEngines = <String>{};
+
+  /// Snapshot of what each engine actually did during the latest call.
+  List<AsrEngineRunRecord> get lastEngineRuns => _runs.build();
+
   HighQualityTranscriptionService({
     required this.primary,
     required this.fallback,
@@ -79,6 +91,90 @@ class HighQualityTranscriptionService implements TranscriptionService {
 
   @override
   Future<TranscriptionResult> transcribe(TranscriptionRequest request) async {
+    _runs = AsrEngineRunRecorder();
+    _releasedEngines.clear();
+    try {
+      final result = await _transcribeInner(request);
+      // Serial residency: every model a task loaded is released before the
+      // result is published, so no runtime survives the task that needed it.
+      await _releaseEngine(primary);
+      await _releaseEngine(fallback);
+      return _withEngineRunEvidence(result);
+    } finally {
+      await _releaseEngine(primary);
+      await _releaseEngine(fallback);
+    }
+  }
+
+  /// Attaches the per-engine run ledger to the returned document so report
+  /// layers read real lifecycle evidence instead of inferring engine status
+  /// from `generatedBy`.
+  TranscriptionResult _withEngineRunEvidence(TranscriptionResult result) {
+    final lyrics = result.lyrics;
+    return TranscriptionResult(
+      lyrics: lyrics.copyWith(
+        metadata: {
+          ...lyrics.metadata,
+          AsrEngineRunRecord.metadataKey: _runs.toJson(),
+        },
+      ),
+      normalizedAudioPath: result.normalizedAudioPath,
+      rawJsonPath: result.rawJsonPath,
+      detectedLanguage: result.detectedLanguage,
+    );
+  }
+
+  /// Releases one engine's resident runtime memory, recording the unload
+  /// time once. Serial residency: call this BEFORE the other engine loads.
+  Future<void> _releaseEngine(TranscriptionService engine) async {
+    final engineId = _engineId(engine);
+    if (!_releasedEngines.add(engineId)) return;
+    if (engine is! AsrEngineRuntimeControl) return;
+    final stopwatch = Stopwatch()..start();
+    await engine.releaseEngineResources();
+    stopwatch.stop();
+    _runs.noteRelease(engineId, stopwatch.elapsedMilliseconds);
+  }
+
+  /// Runs one engine under the run ledger: what actually started, finished,
+  /// failed and how long it took, all from the real call lifecycle.
+  Future<TranscriptionResult> _runEngine(
+    TranscriptionService engine,
+    String role,
+    TranscriptionRequest request,
+  ) async {
+    final engineId = _engineId(engine);
+    _runs.markStarted(engineId);
+    _runs.noteDetail(engineId, role);
+    try {
+      final result = await engine.transcribe(request);
+      _runs.markCompleted(
+        engineId,
+        producedValidResult: result.lyrics.lines.isNotEmpty,
+        exitCode: _exitCodeOf(engine),
+      );
+      return result;
+    } on Object catch (error) {
+      _runs.markFailed(
+        engineId,
+        detail: error.toString(),
+        exitCode: _exitCodeOf(engine),
+      );
+      rethrow;
+    }
+  }
+
+  static String _engineId(TranscriptionService engine) {
+    if (engine is AsrEngineRuntimeControl) return engine.engineName;
+    return engine.runtimeType.toString();
+  }
+
+  int? _exitCodeOf(TranscriptionService engine) =>
+      engine is AsrEngineRuntimeControl ? engine.lastProcessExitCode : null;
+
+  Future<TranscriptionResult> _transcribeInner(
+    TranscriptionRequest request,
+  ) async {
     if (_running) {
       throw const TranscriptionException('已有歌词识别任务正在运行');
     }
@@ -97,6 +193,10 @@ class HighQualityTranscriptionService implements TranscriptionService {
       }
 
       if (request.config.mode == TranscriptionMode.whisperOnly) {
+        _runs.markSkipped(
+          _engineId(primary),
+          reason: 'engine order whisperOnly; primary not invoked',
+        );
         final result = await _runWhisperOnly(request);
         _throwIfCancelled();
         if (!result.lyrics.metadata.containsKey(
@@ -120,6 +220,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
       // Highest quality is a capability request: the second engine is optional
       // and its absence degrades the run instead of failing it.
       if (!request.config.isQwenConfigured) {
+        _runs.markSkipped(_engineId(primary), reason: 'qwen not configured');
         return await _runDegradedToWhisper(
           request,
           reason: TranscriptionDegradationReason.qwenNotConfigured,
@@ -167,7 +268,14 @@ class HighQualityTranscriptionService implements TranscriptionService {
       } on TranscriptionException catch (error) {
         _throwIfCancelled();
         if (error.kind == TranscriptionFailureKind.cancelled) rethrow;
-        if (!_canDegradeToWhisper(error)) rethrow;
+        if (!_canDegradeToWhisper(error)) {
+          _runs.markNotStarted(
+            _engineId(fallback),
+            reason: 'primary hard failure ended the task',
+          );
+          rethrow;
+        }
+        _runs.noteTriggeredFallback(_engineId(primary));
         // One broken engine must not cost the song. The error is recorded in
         // the document instead of escaping, so a missing driver, an exhausted
         // GPU or a moved model file still leaves a Whisper draft the user can
@@ -186,6 +294,10 @@ class HighQualityTranscriptionService implements TranscriptionService {
         );
       }
       _throwIfCancelled();
+
+      // Serial residency: the primary engine's runtime memory is released
+      // BEFORE the second engine loads, so the models never stack in RAM.
+      await _releaseEngine(primary);
 
       _emit(TranscriptionStage.fallback, 0.76, 'Whisper large-v3 正在进行全曲第二意见识别');
 
@@ -262,6 +374,8 @@ class HighQualityTranscriptionService implements TranscriptionService {
             : fallbackResult.lyrics,
         config: request.config,
       );
+      _runs.noteFusion(_engineId(primary), participated: true);
+      _runs.noteFusion(_engineId(fallback), participated: true);
 
       final sourceHash = await _verifiedSourceHash(
         sourcePath: request.inputAudioPath,
@@ -501,7 +615,9 @@ class HighQualityTranscriptionService implements TranscriptionService {
 
     late final TranscriptionResult whisperResult;
     try {
-      whisperResult = await fallback.transcribe(
+      whisperResult = await _runEngine(
+        fallback,
+        'whisper primary',
         TranscriptionRequest(
           inputAudioPath: request.inputAudioPath,
           normalizedInputAudioPath: request.normalizedInputAudioPath,
@@ -517,6 +633,10 @@ class HighQualityTranscriptionService implements TranscriptionService {
     }
 
     _throwIfCancelled();
+
+    // Serial residency: release the whisper side before Qwen's runtime
+    // loads, so the models never stack in RAM.
+    await _releaseEngine(fallback);
 
     _emit(TranscriptionStage.fallback, 0.58, '$qwenModelLabel 正在进行第二意见识别');
 
@@ -539,7 +659,9 @@ class HighQualityTranscriptionService implements TranscriptionService {
       });
 
       try {
-        qwenResult = await primary.transcribe(
+        qwenResult = await _runEngine(
+          primary,
+          'qwen second opinion',
           TranscriptionRequest(
             inputAudioPath: request.inputAudioPath,
             normalizedInputAudioPath: request.normalizedInputAudioPath,
@@ -601,6 +723,8 @@ class HighQualityTranscriptionService implements TranscriptionService {
       qwenSecondOpinion: qwenResult.lyrics,
       config: request.config,
     );
+    _runs.noteFusion(_engineId(primary), participated: true);
+    _runs.noteFusion(_engineId(fallback), participated: true);
 
     final sourceHash = await _verifiedSourceHash(
       sourcePath: request.inputAudioPath,
@@ -965,6 +1089,9 @@ class HighQualityTranscriptionService implements TranscriptionService {
     required TranscriptionDegradationReason reason,
     required String detail,
   }) async {
+    // Serial residency: a failed primary may still hold its runtime; free
+    // it before the degraded engine loads.
+    await _releaseEngine(primary);
     _throwIfCancelled();
     _emit(TranscriptionStage.fallback, 0.05, reason.message);
 
@@ -986,7 +1113,9 @@ class HighQualityTranscriptionService implements TranscriptionService {
 
     TranscriptionResult result;
     try {
-      result = await fallback.transcribe(
+      result = await _runEngine(
+        fallback,
+        'degraded single engine',
         TranscriptionRequest(
           inputAudioPath: request.inputAudioPath,
           normalizedInputAudioPath: request.normalizedInputAudioPath,
@@ -1112,7 +1241,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
     });
 
     try {
-      return await primary.transcribe(request);
+      return await _runEngine(primary, 'primary', request);
     } finally {
       await subscription.cancel();
     }
@@ -1133,7 +1262,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
     });
 
     try {
-      return await fallback.transcribe(request);
+      return await _runEngine(fallback, 'full-song second opinion', request);
     } finally {
       await subscription.cancel();
     }
@@ -1148,7 +1277,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
     });
 
     try {
-      return await fallback.transcribe(request);
+      return await _runEngine(fallback, 'whisper-only', request);
     } finally {
       await subscription.cancel();
     }

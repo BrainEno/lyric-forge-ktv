@@ -12,10 +12,13 @@ import 'package:lyric_forge_ktv/features/transcription/data/services/resumable_c
 import 'package:lyric_forge_ktv/features/transcription/data/services/separator_manifest.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/vocal_separator_runtime.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/whisper_cpp_transcription_service.dart';
+import 'package:lyric_forge_ktv/features/transcription/domain/models/asr_engine_run_record.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/models/transcription_models.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/models/vocal_separation_models.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/services/transcription_service.dart';
 import 'package:lyric_forge_ktv/features/transcription/domain/services/vocal_stem_auditor.dart';
+
+import 'real_song_acceptance_gates.dart';
 
 /// Level-4 acceptance: recognise one real song on this machine through the
 /// same service stack the app uses, and write a machine-readable report.
@@ -206,8 +209,10 @@ void main() {
           };
           evidence['fallback'] = {
             'status': 'NOT_RUN',
-            'triggered': true,
-            'reason': 'separation-not-configured',
+            'triggered': false,
+            'reason':
+                'separation fallback not applicable; recognition consumed '
+                'the original mix',
             'asrInputSource': 'original-mix',
           };
         }
@@ -276,7 +281,6 @@ void main() {
         final audioMs = lines.isEmpty ? 0 : lines.last.endTime.inMilliseconds;
         final emptyResult = lines.isEmpty;
         final generatedBy = metadata['generatedBy']?.toString() ?? 'unknown';
-        final qwenUsed = generatedBy.contains('qwen');
 
         evidence['recognition'] = {
           'status': emptyResult ? 'FAIL' : 'PASS',
@@ -284,33 +288,18 @@ void main() {
           'generatedBy': generatedBy,
           'processingMs': stopwatch.elapsedMilliseconds,
         };
-        evidence['whisper'] = qwenUsed
-            ? {
-                'status': 'SKIPPED',
-                'reason': 'qwen primary succeeded; whisper fallback not used',
-              }
-            : {
-                'status': emptyResult ? 'FAIL' : 'PASS',
-                'lineCount': lines.length,
-                'timestampItems': lines.fold<int>(
-                  0,
-                  (sum, line) => sum + line.words.length,
-                ),
-                'nonMonotonicStarts': nonMonotonic,
-                'negativeSpans': negativeSpans,
-              };
-        evidence['qwen'] = !qwenConfigured
-            ? {'status': 'NOT_RUN', 'reason': 'qwen runtime not configured'}
-            : (qwenUsed
-                  ? {
-                      'status': emptyResult ? 'FAIL' : 'PASS',
-                      // Counts only, from the timestamp contract diagnostics.
-                      'timestampSchema': metadata['qwenTimestampSchema'],
-                    }
-                  : {
-                      'status': 'FAIL',
-                      'reason': 'qwen primary degraded to whisper fallback',
-                    });
+        // Engine rows come from the per-engine run ledger written by the
+        // real call lifecycle — never inferred from `generatedBy`. A Whisper
+        // second-opinion run is COMPLETED evidence, not SKIPPED.
+        final engineRuns = AsrEngineRunRecorder.parseAll(
+          metadata[AsrEngineRunRecord.metadataKey],
+        );
+        evidence['whisper'] = _engineEvidenceRow(engineRuns, 'whisper');
+        evidence['qwen'] = _engineEvidenceRow(
+          engineRuns,
+          'qwen3-asr',
+          extra: {'timestampSchema': metadata['qwenTimestampSchema']},
+        );
         evidence['language-detection'] = {
           'status': 'PASS',
           'detected': transcription.detectedLanguage,
@@ -345,8 +334,20 @@ void main() {
           recognizedLineCount: lines.length,
         );
 
+        // L4 gates: evaluated from the measured values, asserted below and
+        // reported as rows — a gate that never ran stays NOT_RUN.
+        final gates = evaluateAcceptanceGates(
+          emptyResult: emptyResult,
+          nonMonotonicStarts: nonMonotonic,
+          negativeSpans: negativeSpans,
+          lineCount: lines.length,
+          minimumLines: minimumLines,
+          expectedLanguage: expectedLanguage,
+          detectedLanguage: transcription.detectedLanguage,
+        );
+
         final report = <String, Object?>{
-          'status': emptyResult ? 'FAIL' : 'PASS',
+          'status': acceptanceGateVerdict(gates),
           'sampleId': sampleId,
           'mode': config.mode.name,
           'chainMode': chainConfigured ? 'full-chain' : 'recognition-only',
@@ -364,6 +365,7 @@ void main() {
           'emptyResult': emptyResult,
           'processingMs': stopwatch.elapsedMilliseconds,
           'audioEndMs': audioMs,
+          'realtimeFactorBasis': 'processingMs / audioEndMs (last row end)',
           if (audioMs > 0)
             'realtimeFactor': double.parse(
               (stopwatch.elapsedMilliseconds / audioMs).toStringAsFixed(3),
@@ -372,12 +374,10 @@ void main() {
           'negativeSpans': negativeSpans,
           'minimumLines': minimumLines,
           'meetsMinimumLines': lines.length >= minimumLines,
-          // Counts only: recognised text stays on this machine.
-          'confidenceCounts': {
-            'scored': lines.where((line) => line.hasConfidenceScore).length,
-            'unscored': lines.where((line) => !line.hasConfidenceScore).length,
-            'review': lines.where((line) => line.confidence <= 60).length,
-          },
+          // Counts only: recognised text stays on this machine. Definitions
+          // match the editor UI exactly — unscored is never low confidence.
+          'confidenceCounts': confidenceCounts(lines),
+          'gates': [for (final gate in gates) gate.toJson()],
           'evidence': evidence,
         };
         await _writeReport(reportDirectory, report);
@@ -386,6 +386,29 @@ void main() {
 
         expect(emptyResult, isFalse, reason: 'recognition produced no lines');
         expect(negativeSpans, 0, reason: 'lyric rows with empty time spans');
+        expect(nonMonotonic, 0, reason: 'lyric rows out of time order');
+        expect(
+          lines.length >= minimumLines,
+          isTrue,
+          reason: 'fewer than $minimumLines lyric rows',
+        );
+        if (expectedLanguage != null && expectedLanguage.trim().isNotEmpty) {
+          expect(
+            transcription.detectedLanguage.trim().toLowerCase() ==
+                expectedLanguage.trim().toLowerCase(),
+            isTrue,
+            reason:
+                'detected ${transcription.detectedLanguage}, expected '
+                '$expectedLanguage',
+          );
+        }
+        for (final gate in gates) {
+          expect(
+            gate.status,
+            isNot('FAIL'),
+            reason: 'acceptance gate ${gate.name}: ${gate.detail}',
+          );
+        }
         if (chainConfigured) {
           expect(
             evidence.containsKey('separation'),
@@ -675,6 +698,41 @@ class _EnvVocalSeparatorRuntime implements VocalSeparatorRuntime {
 
   @override
   void cancel() {}
+}
+
+/// Maps one engine's run record to a five-state evidence row.
+///
+/// The row carries the full run record so start/end/elapsed/exit code and
+/// fusion participation stay visible; a missing ledger is reported as
+/// NOT_RUN with the reason stated — never guessed from `generatedBy`.
+Map<String, Object?> _engineEvidenceRow(
+  List<AsrEngineRunRecord> runs,
+  String engine, {
+  Map<String, Object?>? extra,
+}) {
+  AsrEngineRunRecord? record;
+  for (final run in runs) {
+    if (run.engine == engine) record = run;
+  }
+  if (record == null) {
+    return {
+      'status': 'NOT_RUN',
+      'reason': 'no engine run record; engine evidence unavailable',
+      if (extra != null) ...extra,
+    };
+  }
+  var status = 'NOT_RUN';
+  if (record.status == AsrEngineRunStatus.completed) status = 'PASS';
+  if (record.status == AsrEngineRunStatus.failed) status = 'FAIL';
+  if (record.status == AsrEngineRunStatus.skipped) status = 'SKIPPED';
+  return {
+    'status': status,
+    if (record.status == AsrEngineRunStatus.started)
+      'reason': 'engine still marked started at task end',
+    if (record.skipReason != null) 'skipReason': record.skipReason,
+    'engineRun': record.toJson(),
+    if (extra != null) ...extra,
+  };
 }
 
 Future<void> _writeReport(String directory, Map<String, Object?> report) async {

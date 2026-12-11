@@ -84,6 +84,7 @@
 
 <!-- BEGIN AUTO-GENERATED WORK LOG REFERENCES -->
 ## Additional archived entries (auto-generated)
+- [2026-12-03 14:04] Add the app release workflow and drop the unreachable ForcedAligner note ([entry](log/entries/2026-12-03-1404-add-app-release-workflow-and-drop-unreachable-aligner-note.md))
 - [2026-12-03 12:09] Harden Media Hub and roll back failed project saves ([entry](log/entries/2026-12-03-1209-harden-media-hub-and-roll-back-failed-saves.md))
 - [2026-12-01 12:00] Correct the review report and verified Issue claims ([entry](log/entries/2026-12-01-1200-correct-review-report-and-issues.md))
 - [2026-12-01 11:40] Apply the standard LRC offset direction on import ([entry](log/entries/2026-12-01-1140-lrc-offset-standard-direction.md))

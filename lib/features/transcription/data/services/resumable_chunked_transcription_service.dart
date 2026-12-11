@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import '../../../lyrics/domain/models/secondary_only_suggestion.dart';
 import '../../../project/domain/models/lyric_document.dart';
 import '../../domain/models/independent_asr_evidence.dart';
+import '../../domain/models/asr_engine_run_record.dart';
 import '../../domain/models/chunked_independent_asr_evidence.dart';
 import '../../domain/models/fusion_timing_evidence.dart';
 import '../../domain/models/stereo_downmix.dart';
@@ -942,6 +943,17 @@ class ResumableChunkedTranscriptionService implements TranscriptionService {
       // represent both engines' output for the entire merged recording.
       ..remove(IndependentAsrEvidence.metadataKey)
       ..remove(ChunkedIndependentAsrEvidence.metadataKey);
+
+    // Per-chunk engine run evidence describes each chunk's own engines; the
+    // merged document keeps every chunk's ledger instead of only the first.
+    final engineRuns = <Object?>[];
+    for (final document in documents) {
+      final raw = document.metadata[AsrEngineRunRecord.metadataKey];
+      if (raw is List) engineRuns.addAll(raw);
+    }
+    if (engineRuns.isNotEmpty) {
+      merged[AsrEngineRunRecord.metadataKey] = engineRuns;
+    }
 
     int remap(int chunk, Object? rawIndex) {
       if (rawIndex is! num) return -1;
