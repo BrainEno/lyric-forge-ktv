@@ -16,4 +16,4 @@
 - Notes:
   - Whisper's second-opinion invocation is expected behaviour (full-song second opinion plus fusion), not a phantom process; the fix is truthful evidence plus serial memory residency. Forced single-engine operation is explicitly rejected; both engines stay available.
   - The parser keeps the D-083 keep-and-count contract (duration outliers are never dropped or clamped); unscored lines are never low-confidence lines.
-- Commit: `Record real ASR engine lifecycle evidence and enforce the L4 acceptance gates`
+- Commit: Record real ASR engine lifecycle evidence and enforce the L4 acceptance gates

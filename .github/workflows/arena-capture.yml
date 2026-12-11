@@ -1,0 +1,36 @@
+name: arena-capture
+on:
+  push:
+    branches: [arena/4c33e48d-lyric-forge-ktv]
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-flutter
+      - name: Work-log contract findings
+        run: |
+          dart tool/work_log.dart check > /tmp/wl.txt 2>&1 || true
+          echo "--- work_log check output ---"
+          cat /tmp/wl.txt
+          head -10 /tmp/wl.txt | while IFS= read -r line; do
+            [ -n "$line" ] && echo "::error::WL $line"
+          done
+      - name: Analyze findings
+        run: |
+          flutter analyze --no-pub --no-fatal-infos > /tmp/an.txt 2>&1 || true
+          echo "--- flutter analyze output (head) ---"
+          head -60 /tmp/an.txt
+          grep -E "error - |warning - " /tmp/an.txt | head -9 | while IFS= read -r line; do
+            echo "::error::AN $line"
+          done
+      - name: Format findings
+        run: |
+          dart format --output=none --set-exit-if-changed . > /tmp/fmt.txt 2>&1 || true
+          echo "--- dart format output ---"
+          head -20 /tmp/fmt.txt
+          head -9 /tmp/fmt.txt | while IFS= read -r line; do
+            case "$line" in
+              *Changed*) echo "::error::FMT $line" ;;
+            esac
+          done
