@@ -5,6 +5,7 @@ import 'package:lyric_forge_ktv/core/theme/color_tokens.dart';
 import 'package:lyric_forge_ktv/features/lyrics/domain/services/lyric_review_priority_service.dart';
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_editor_atoms.dart';
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_review_row.dart';
+import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_row_audition_button.dart';
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_row_semantics.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.dart';
 
@@ -36,6 +37,7 @@ void main() {
     LyricReviewPriority? priority,
     bool allActions = true,
     bool withCopy = true,
+    VoidCallback? onPreview,
   }) {
     VoidCallback? record(String name) =>
         allActions ? () => calls.add(name) : null;
@@ -48,9 +50,9 @@ void main() {
       priority: priority,
       selected: selected,
       playing: playing,
-      hasAudio: false,
+      hasAudio: onPreview != null,
       auditionIsPlaying: false,
-      onPreview: null,
+      onPreview: onPreview,
       onTap: () => calls.add('tap'),
       onDoubleTap: record('editText'),
       onEditStartTime: record('editStart'),
@@ -79,6 +81,74 @@ void main() {
       ),
     );
   }
+
+  group('试听键点击命中链', () {
+    Future<void> tapAudition(WidgetTester tester) async {
+      await tester.tap(find.byType(LyricRowAuditionButton));
+      await tester.pump();
+    }
+
+    testWidgets('plain InkWell 父级下按钮收到 tap（基线）', (tester) async {
+      await pump(
+        tester,
+        InkWell(
+          onTap: () => calls.add('tap'),
+          child: LyricRowAuditionButton(
+            hasAudio: true,
+            isPlaying: false,
+            onPressed: () => calls.add('preview'),
+          ),
+        ),
+      );
+
+      await tapAudition(tester);
+
+      expect(calls, contains('preview'));
+    });
+
+    testWidgets('onDoubleTap 的 InkWell 父级下按钮收到 tap', (tester) async {
+      await pump(
+        tester,
+        InkWell(
+          onTap: () => calls.add('tap'),
+          onDoubleTap: () => calls.add('doubleTap'),
+          child: LyricRowAuditionButton(
+            hasAudio: true,
+            isPlaying: false,
+            onPressed: () => calls.add('preview'),
+          ),
+        ),
+      );
+
+      await tapAudition(tester);
+
+      expect(calls, contains('preview'));
+    });
+
+    testWidgets('完整行 tap 确实命中（calls 非空）', (tester) async {
+      await pump(tester, row(onPreview: () => calls.add('preview')));
+
+      await tapAudition(tester);
+
+      expect(calls, isNotEmpty);
+    });
+
+    testWidgets('完整行 tap 结果包含 preview（按钮收到点击）', (tester) async {
+      await pump(tester, row(onPreview: () => calls.add('preview')));
+
+      await tapAudition(tester);
+
+      expect(calls, contains('preview'));
+    });
+
+    testWidgets('完整行 tap 结果不含行 tap（行未吞点击）', (tester) async {
+      await pump(tester, row(onPreview: () => calls.add('preview')));
+
+      await tapAudition(tester);
+
+      expect(calls, isNot(contains('tap')));
+    });
+  });
 
   group('menu actions', () {
     test('the menu follows the screen-reader order', () {
