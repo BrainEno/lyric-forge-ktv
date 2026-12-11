@@ -130,8 +130,9 @@ class HighQualityTranscriptionService implements TranscriptionService {
     final engineId = _engineId(engine);
     if (!_releasedEngines.add(engineId)) return;
     if (engine is! AsrEngineRuntimeControl) return;
+    final control = engine as AsrEngineRuntimeControl;
     final stopwatch = Stopwatch()..start();
-    await engine.releaseEngineResources();
+    await control.releaseEngineResources();
     stopwatch.stop();
     _runs.noteRelease(engineId, stopwatch.elapsedMilliseconds);
   }
@@ -165,12 +166,18 @@ class HighQualityTranscriptionService implements TranscriptionService {
   }
 
   static String _engineId(TranscriptionService engine) {
-    if (engine is AsrEngineRuntimeControl) return engine.engineName;
+    if (engine is AsrEngineRuntimeControl) {
+      return (engine as AsrEngineRuntimeControl).engineName;
+    }
     return engine.runtimeType.toString();
   }
 
-  int? _exitCodeOf(TranscriptionService engine) =>
-      engine is AsrEngineRuntimeControl ? engine.lastProcessExitCode : null;
+  int? _exitCodeOf(TranscriptionService engine) {
+    if (engine is AsrEngineRuntimeControl) {
+      return (engine as AsrEngineRuntimeControl).lastProcessExitCode;
+    }
+    return null;
+  }
 
   Future<TranscriptionResult> _transcribeInner(
     TranscriptionRequest request,

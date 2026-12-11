@@ -12,11 +12,7 @@ import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.da
 
 /// One evaluated acceptance gate with its five-state verdict.
 class AcceptanceGate {
-  const AcceptanceGate({
-    required this.name,
-    required this.status,
-    this.detail,
-  });
+  const AcceptanceGate({required this.name, required this.status, this.detail});
 
   final String name;
 

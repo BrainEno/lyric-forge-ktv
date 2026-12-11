@@ -47,7 +47,9 @@ jobs:
           echo "::error::AN_B64 $(base64 -w0 /tmp/an.txt)"
       - name: Format diff findings
         run: |
-          dart format $(git ls-files '*.dart' | grep -E 'qwen_timestamp_parser_test|real_song_acceptance_gates|real_song_acceptance|asr_engine_run_record_test|high_quality_transcription_service_test|qwen_timestamp_parser|asr_engine_run_record|real_song_acceptance_test') >/dev/null 2>&1 || true
+          CHANGED=$(git diff --name-only origin/main HEAD | grep '\.dart$' || true)
+          echo "formatting: $CHANGED"
+          dart format $CHANGED >/dev/null 2>&1 || true
           git diff > /tmp/fd.txt
           echo "--- format diff (head 60) ---"
           head -60 /tmp/fd.txt

@@ -156,10 +156,7 @@ void main() {
     test('the threshold is the shared UI constant', () {
       final counts = confidenceCounts([
         line(kLyricReviewConfidenceThreshold, LyricConfidenceSource.model),
-        line(
-          kLyricReviewConfidenceThreshold - 1,
-          LyricConfidenceSource.model,
-        ),
+        line(kLyricReviewConfidenceThreshold - 1, LyricConfidenceSource.model),
       ]);
       expect(counts['threshold'], kLyricReviewConfidenceThreshold);
       // Exactly at the threshold is not low (UI uses strict less-than).

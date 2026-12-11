@@ -353,12 +353,7 @@ void main() {
     test('an unselected ms alias never triggers the unit alarm', () {
       final result = parser.parse({
         'segments': [
-          {
-            'text': 'hello',
-            'start': 0.0,
-            'end': 3.0,
-            'finish': 3000.0,
-          },
+          {'text': 'hello', 'start': 0.0, 'end': 3.0, 'finish': 3000.0},
         ],
       }, audioDuration: audio);
       expect(result.unitSuspect, isFalse);
@@ -372,12 +367,7 @@ void main() {
     test('a selected ms field still trips the alarm, aliases recorded', () {
       final result = parser.parse({
         'segments': [
-          {
-            'text': 'hello',
-            'end_time': 3000.0,
-            'finish': 3.0,
-            'start': 0.0,
-          },
+          {'text': 'hello', 'end_time': 3000.0, 'finish': 3.0, 'start': 0.0},
         ],
       }, audioDuration: audio);
       // The SELECTED end is 3000 s: the batch unit verdict stands. The
