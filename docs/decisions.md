@@ -1491,3 +1491,24 @@
   qwen/whisper 引擎服务、`real_song_acceptance_gates.dart`
   （engineResidency）与验收报告；重载代价以数字入证，不再以叙述入证。
 - 状态：测量生效；两遍调度为提案，未实施。
+
+## D-087 校对页间距只用 4px 网格令牌，控件分组留白、同行垂直居中
+
+- 日期：2026-12-11
+- 背景：校对页控件密密麻麻挤在一处：工具条把播放、筛选、偏移、校对
+  菜单平铺成一串无分组的控件；句行内混用 2/3/4px 裸像素内边距；紧凑
+  布局下同一行的序号、试听键与正文起点不一、没有垂直居中。没有可复用
+  的间距标准，新增控件只会继续发散。
+- 决定：
+  1. 校对页（句行、控制条、检查器及后续同类界面）的 margin/padding 一律
+     取自 `AppSpacing` 4px 网格令牌（xs=4 / sm=8 / md=16 / listItemGap=8
+     等），不再写裸像素间距值。
+  2. 分组节奏统一：功能组之间 `AppSpacing.md`（16），组内控件之间
+     `AppSpacing.sm`（8），组件内部微间距 `AppSpacing.xs`（4）；控制条
+     竖向三段（状态行 / 控件组 / 进度条）之间同为 `md`。
+  3. 单行内的组件一律垂直居中（`CrossAxisAlignment.center` / Wrap
+     `WrapCrossAlignment.center`）；仅多行展开的行体保持顶部对齐。
+- 影响：`lyric_review_row.dart`、`lyric_editor_toolbar.dart`、
+  `lyric_inspector_pane.dart` 及后续校对页改动；新增控件按本标准排版，
+  审查以本标准为准。
+- 状态：已实施（本轮三处界面落地；后续界面遵循）。

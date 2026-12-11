@@ -127,6 +127,18 @@ class LineAuditionController extends ChangeNotifier {
 
   bool get isActive => _active != null;
 
+  /// Whether the player already holds a loaded audio source.
+  ///
+  /// A queue that names this project is not enough: after a session restore
+  /// the queue is back but no audio is loaded yet, and a seek then only
+  /// stashes the target while `play()` waits for a source that never arrives
+  /// — the row audition button did nothing at all. Loading first (prepare)
+  /// is what makes the audition audible.
+  bool get _playerHoldsAudio {
+    final state = _audioService.currentState;
+    return state.duration != null || state.isLoading || state.isBuffering;
+  }
+
   bool get loopEnabled => _loopEnabled;
 
   set loopEnabled(bool value) {
@@ -263,9 +275,12 @@ class LineAuditionController extends ChangeNotifier {
     }
 
     try {
+      // The queue naming this project is not enough: a restored session has
+      // the queue but no loaded audio, so the audition must load too.
       if (!request.belongsTo(
-        _playbackSession.currentState.currentItem?.projectId,
-      )) {
+            _playbackSession.currentState.currentItem?.projectId,
+          ) ||
+          !_playerHoldsAudio) {
         await prepare();
       }
 

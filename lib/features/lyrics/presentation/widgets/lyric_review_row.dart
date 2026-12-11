@@ -240,7 +240,7 @@ class LyricReviewRow extends StatelessWidget {
             : null,
       ),
       child: Row(
-        crossAxisAlignment: expanded || spec.isCompact
+        crossAxisAlignment: expanded
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.center,
         children: [
@@ -261,12 +261,13 @@ class LyricReviewRow extends StatelessWidget {
                     color: chosen ? AppColors.accent : AppColors.textTertiary,
                   ),
           ),
+          const SizedBox(width: AppSpacing.xs),
           LyricRowAuditionButton(
             hasAudio: hasAudio,
             isPlaying: auditionIsPlaying,
             onPressed: onPreview,
           ),
-          if (hasAudio) const SizedBox(width: AppSpacing.xs),
+          const SizedBox(width: AppSpacing.sm),
           if (spec.isCompact)
             ..._compactBody(context, spec, expanded: expanded)
           else
@@ -358,10 +359,10 @@ class LyricReviewRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _text(context, maxLines: expanded ? 4 : 1),
-            const SizedBox(height: 2),
+            const SizedBox(height: AppSpacing.xs),
             Wrap(
               spacing: AppSpacing.xs,
-              runSpacing: 2,
+              runSpacing: AppSpacing.xs,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [..._times(context), ..._statusBadges(compact: true)],
             ),
@@ -371,7 +372,7 @@ class LyricReviewRow extends StatelessWidget {
       if (!spec.supportsTwoPane) ...[
         const SizedBox(width: AppSpacing.xs),
         Padding(
-          padding: EdgeInsets.only(top: 2),
+          padding: const EdgeInsets.only(top: AppSpacing.xs),
           child: Icon(
             Icons.chevron_right_rounded,
             size: 18,
@@ -385,7 +386,7 @@ class LyricReviewRow extends StatelessWidget {
   List<Widget> _times(BuildContext context) => [
     _RowTime(time: line.startTime, onTap: onEditStartTime),
     Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
       child: Text(
         '–',
         style: Theme.of(
@@ -472,7 +473,7 @@ class _RowNumber extends StatelessWidget {
           ),
           if (edited)
             Container(
-              margin: const EdgeInsets.only(left: 3),
+              margin: const EdgeInsets.only(left: AppSpacing.xs),
               width: 6,
               height: 6,
               decoration: BoxDecoration(
@@ -502,7 +503,10 @@ class _RowTime extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(AppSpacing.radiusSmall),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.xs,
+          ),
           child: Text(
             formatLyricDuration(time),
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
