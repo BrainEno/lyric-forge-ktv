@@ -7,6 +7,7 @@ import 'package:lyric_forge_ktv/features/lyrics/domain/services/lyric_review_pri
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_editor_review_controls.dart';
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_editor_toolbar.dart';
 import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_list_pane.dart';
+import 'package:lyric_forge_ktv/features/lyrics/presentation/widgets/lyric_review_row.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.dart';
 
 /// The review group the editor would pass for [document].
@@ -105,6 +106,24 @@ void main() {
     expect(find.text('第 3 行'), findsOneWidget);
   });
 
+  testWidgets('行左侧试听键在 onPreviewLine 存在时渲染', (tester) async {
+    await tester.pumpWidget(
+      host(
+        document: _document(3),
+        visibleIndices: [0, 1, 2],
+        onPreviewLine: (_) {},
+      ),
+    );
+
+    expect(
+      find.descendant(
+        of: find.byType(LyricReviewRow),
+        matching: find.byTooltip(LyricReviewStrings.auditionPlayTooltip),
+      ),
+      findsNWidgets(3),
+    );
+  });
+
   testWidgets('行左侧试听键把点击交给 onPreviewLine', (tester) async {
     final previews = <int>[];
     await tester.pumpWidget(
@@ -115,9 +134,12 @@ void main() {
       ),
     );
 
-    await tester.tap(
-      find.byTooltip(LyricReviewStrings.auditionPlayTooltip).first,
+    final button = find.descendant(
+      of: find.byType(LyricReviewRow).first,
+      matching: find.byTooltip(LyricReviewStrings.auditionPlayTooltip),
     );
+    await tester.ensureVisible(button);
+    await tester.tap(button);
     await tester.pump();
 
     expect(previews, [0]);
