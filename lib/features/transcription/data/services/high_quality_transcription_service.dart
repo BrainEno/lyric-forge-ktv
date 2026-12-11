@@ -169,7 +169,10 @@ class HighQualityTranscriptionService implements TranscriptionService {
     if (engine is AsrEngineRuntimeControl) {
       return (engine as AsrEngineRuntimeControl).engineName;
     }
-    return engine.runtimeType.toString();
+    // Engines without the runtime-control surface (test doubles) still get
+    // distinct ledger identities so two instances of one class never share
+    // (and corrupt) each other's lifecycle evidence.
+    return '${engine.runtimeType}#${identityHashCode(engine)}';
   }
 
   int? _exitCodeOf(TranscriptionService engine) {
