@@ -3,6 +3,7 @@
 #include "report.hpp"
 #include "wav_io.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <filesystem>
@@ -162,6 +163,42 @@ int run_app(const std::vector<std::string> &args,
     stats.vocals_rms = std::sqrt((std::pow(rms(result.vocals_left), 2) +
                                   std::pow(rms(result.vocals_right), 2)) /
                                  2);
+    // Pre-clamp peak and non-finite counts over the raw model output, so a
+    // numeric divergence cannot hide behind the writer's clamp.
+    for (float sample : result.vocals_left)
+    {
+        if (std::isfinite(sample))
+        {
+            stats.peak = std::max(stats.peak, static_cast<double>(std::fabs(sample)));
+        }
+        else
+        {
+            ++stats.non_finite;
+        }
+    }
+    for (float sample : result.vocals_right)
+    {
+        if (std::isfinite(sample))
+        {
+            stats.peak = std::max(stats.peak, static_cast<double>(std::fabs(sample)));
+        }
+        else
+        {
+            ++stats.non_finite;
+        }
+    }
+    const std::size_t segment_count = result.segment_out_rms.size();
+    stats.segments.reserve(segment_count);
+    for (std::size_t i = 0; i < segment_count; ++i)
+    {
+        SegmentStats segment;
+        segment.out_rms = result.segment_out_rms[i];
+        segment.freq_rms = result.segment_freq_rms[i];
+        segment.time_rms = result.segment_time_rms[i];
+        segment.peak = result.segment_peak[i];
+        segment.non_finite = result.segment_non_finite[i];
+        stats.segments.push_back(segment);
+    }
 
     std::string done = "LF_DONE vocals=" + utf8_of(vocals_path);
     if (options.accompaniment)
@@ -189,6 +226,10 @@ int run_app(const std::vector<std::string> &args,
 
     out << progress_line(1.0) << std::endl;
     out << stats_line(stats) << std::endl;
+    for (const std::string &line : segment_lines(stats))
+    {
+        out << line << std::endl;
+    }
     out << done << std::endl;
     return static_cast<int>(ExitCode::ok);
 }

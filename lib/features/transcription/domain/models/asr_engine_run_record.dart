@@ -69,6 +69,11 @@ class AsrEngineRunRecord {
   /// Milliseconds spent releasing the engine's resident runtime memory.
   final int? releaseMs;
 
+  /// Milliseconds the engine spent loading its resident runtime on the most
+  /// recent cold start (server boot + model load). Null when the engine does
+  /// not report it; this is the measurable cost of a per-task reload.
+  final int? loadMs;
+
   /// Free-form evidence: roles, fusion counts, failure messages.
   final String? detail;
 
@@ -84,6 +89,7 @@ class AsrEngineRunRecord {
     this.participatedInFusion = false,
     this.triggeredFallback = false,
     this.releaseMs,
+    this.loadMs,
     this.detail,
   });
 
@@ -99,6 +105,7 @@ class AsrEngineRunRecord {
     'participatedInFusion': participatedInFusion,
     'triggeredFallback': triggeredFallback,
     if (releaseMs != null) 'releaseMs': releaseMs,
+    if (loadMs != null) 'loadMs': loadMs,
     if (detail != null) 'detail': detail,
   };
 
@@ -121,6 +128,7 @@ class AsrEngineRunRecord {
     final rawElapsed = json['elapsedMs'];
     final rawExit = json['exitCode'];
     final rawRelease = json['releaseMs'];
+    final rawLoad = json['loadMs'];
     final rawDetail = json['detail'];
     return AsrEngineRunRecord(
       engine: engine,
@@ -134,6 +142,7 @@ class AsrEngineRunRecord {
       participatedInFusion: json['participatedInFusion'] == true,
       triggeredFallback: json['triggeredFallback'] == true,
       releaseMs: rawRelease is int ? rawRelease : null,
+      loadMs: rawLoad is int ? rawLoad : null,
       detail: rawDetail is String ? rawDetail : null,
     );
   }
@@ -157,6 +166,12 @@ abstract interface class AsrEngineRuntimeControl {
   /// Exit code of the last child process this engine ran, or null when the
   /// engine has not run one (or the platform contract does not expose it).
   int? get lastProcessExitCode;
+
+  /// Milliseconds the engine spent loading its resident runtime on the most
+  /// recent cold start (server boot + model load), or null when this engine
+  /// does not measure it (e.g. a per-call process whose load is inseparable
+  /// from inference). This makes per-task reload cost measurable.
+  int? get lastLoadMs;
 }
 
 /// Collects [AsrEngineRunRecord]s from the real call lifecycle.
@@ -292,6 +307,12 @@ class AsrEngineRunRecorder {
     run.detail = _joinDetail(run.detail, detail);
   }
 
+  /// Records how long the engine's most recent cold load took. Reload cost
+  /// lives here; inference time stays in elapsedMs.
+  void noteLoad(String engine, int loadMs) {
+    _run(engine).loadMs = loadMs;
+  }
+
   static String? _joinDetail(String? existing, String addition) =>
       existing == null || existing.isEmpty ? addition : '$existing; $addition';
 
@@ -310,6 +331,7 @@ class AsrEngineRunRecorder {
         participatedInFusion: run.participatedInFusion,
         triggeredFallback: run.triggeredFallback,
         releaseMs: run.releaseMs,
+        loadMs: run.loadMs,
         detail: run.detail,
       ),
   ];
@@ -341,5 +363,6 @@ class _MutableRun {
   bool participatedInFusion = false;
   bool triggeredFallback = false;
   int? releaseMs;
+  int? loadMs;
   String? detail;
 }

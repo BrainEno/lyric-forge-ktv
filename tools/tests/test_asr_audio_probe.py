@@ -287,6 +287,23 @@ class CerTests(unittest.TestCase):
         self.assertEqual(result["hypChars"], 4)
         self.assertAlmostEqual(result["cer"], 1 / 3, places=3)
 
+    def test_empty_reference_is_not_available_not_zero(self):
+        recognized = self.write("hyp.txt", "any output")
+        reference = self.write("ref.txt", "  \n!!。，  \n")
+        result = probe.command_cer(self.args(recognized, reference))
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["status"], "NOT_AVAILABLE")
+        self.assertIsNone(result["cer"])
+        self.assertIsNone(result["wer"])
+
+    def test_empty_recognized_is_full_error_not_crash(self):
+        recognized = self.write("hyp.txt", "")
+        reference = self.write("ref.txt", "abc")
+        result = probe.command_cer(self.args(recognized, reference))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["status"], "computed")
+        self.assertEqual(result["cer"], 1.0)
+
     def test_cli_prints_numbers_never_text(self):
         recognized = self.write("hyp.txt", "secret lyric line")
         reference = self.write("ref.txt", "secret lyric line")

@@ -48,6 +48,10 @@ jobs:
         run: python3 tools/asr_audio_probe.py self-test
       - name: Audio probe unit tests (incl. real FFmpeg production-arg decode)
         run: python3 tools/tests/test_asr_audio_probe.py
+      - name: Sample timeline unit tests
+        run: python3 tools/tests/test_asr_sample_timeline.py
+      - name: Provider-divergence classifier unit tests
+        run: python3 tools/tests/test_classify_separator_provider_divergence.py
 
   regression-tests:
     name: dart-asr-regression

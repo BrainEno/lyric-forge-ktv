@@ -2598,6 +2598,33 @@ void main() {
       }
     });
 
+    test('cold-load time lands in the ledger apart from inference', () async {
+      final qwenEngine = _FakeRuntimeEngine(
+        'fake-qwen',
+        result: _result(lyric),
+        loadMs: 840,
+      );
+      final whisperEngine = _FakeRuntimeEngine(
+        'fake-whisper',
+        result: _result(lyric),
+      );
+      final service = HighQualityTranscriptionService(
+        primary: qwenEngine,
+        fallback: whisperEngine,
+      );
+      try {
+        final result = await service.transcribe(_request(tempDirectory.path));
+        final runs = AsrEngineRunRecorder.parseAll(
+          result.lyrics.metadata[AsrEngineRunRecord.metadataKey],
+        );
+        final byId = {for (final run in runs) run.engine: run};
+        expect(byId['fake-qwen']!.loadMs, 840);
+        expect(byId['fake-whisper']!.loadMs, isNull);
+      } finally {
+        await service.dispose();
+      }
+    });
+
     test('primary releases before the second engine starts', () async {
       final order = <String>[];
       final qwenEngine = _FakeRuntimeEngine(
@@ -2691,13 +2718,22 @@ void main() {
 /// observe releases, exit codes and engine names.
 class _FakeRuntimeEngine
     implements TranscriptionService, AsrEngineRuntimeControl {
-  _FakeRuntimeEngine(this.engineName, {this.result, this.onTranscribe});
+  _FakeRuntimeEngine(
+    this.engineName, {
+    this.result,
+    this.onTranscribe,
+    this.loadMs,
+  });
 
   @override
   final String engineName;
 
   final TranscriptionResult? result;
   final Future<void> Function()? onTranscribe;
+
+  /// Cold-load duration reported through the runtime-control surface, as a
+  /// real engine would after booting its resident model.
+  final int? loadMs;
 
   final List<TranscriptionRequest> requests = [];
   int releaseCalls = 0;
@@ -2726,6 +2762,9 @@ class _FakeRuntimeEngine
 
   @override
   int? get lastProcessExitCode => 0;
+
+  @override
+  int? get lastLoadMs => loadMs;
 
   @override
   Future<void> releaseEngineResources() async {

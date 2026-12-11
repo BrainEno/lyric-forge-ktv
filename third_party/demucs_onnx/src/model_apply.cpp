@@ -47,7 +47,8 @@ static void reflect_padding(
 Eigen::Tensor3dXf demucsonnx::demucs_inference(
     struct demucsonnx::demucs_model &model,
     const Eigen::MatrixXf &audio,
-    demucsonnx::ProgressCallback cb)
+    demucsonnx::ProgressCallback cb,
+    demucsonnx::SegmentDiagnostics *diagnostics)
 {
     int length = audio.cols();
     int max_shift = static_cast<int>(demucsonnx::MAX_SHIFT_SECS * demucsonnx::SUPPORTED_SAMPLE_RATE);
@@ -135,6 +136,28 @@ Eigen::Tensor3dXf demucsonnx::demucs_inference(
 
         // Run model inference
         demucsonnx::model_inference(model, buffers, stft_buf);
+
+        // LyricForge: append this segment's per-source diagnostics.
+        if (diagnostics)
+        {
+            diagnostics->nb_sources = nb_out_sources;
+            diagnostics->out_rms.insert(diagnostics->out_rms.end(),
+                                        buffers.source_out_rms.begin(),
+                                        buffers.source_out_rms.end());
+            diagnostics->freq_rms.insert(diagnostics->freq_rms.end(),
+                                         buffers.source_freq_rms.begin(),
+                                         buffers.source_freq_rms.end());
+            diagnostics->time_rms.insert(diagnostics->time_rms.end(),
+                                         buffers.source_time_rms.begin(),
+                                         buffers.source_time_rms.end());
+            diagnostics->peak.insert(diagnostics->peak.end(),
+                                     buffers.source_peak.begin(),
+                                     buffers.source_peak.end());
+            diagnostics->non_finite.insert(
+                diagnostics->non_finite.end(),
+                buffers.source_non_finite.begin(),
+                buffers.source_non_finite.end());
+        }
 
         // Update progress
         cb(inference_progress + increment_per_chunk, "Segment inference complete");

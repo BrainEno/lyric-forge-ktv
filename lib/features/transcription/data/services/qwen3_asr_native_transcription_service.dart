@@ -64,6 +64,14 @@ class Qwen3AsrNativeTranscriptionService
   @override
   int? get lastProcessExitCode => null;
 
+  /// Milliseconds of the most recent cold start (process launch until the
+  /// session is ready = server boot + model load). Warm calls do not reset
+  /// it, so per-task reload cost stays visible in the run ledger.
+  @override
+  int? get lastLoadMs => _lastLoadMs;
+
+  int? _lastLoadMs;
+
   /// Serial-residency support: stops the native runtime server and cancels
   /// the idle-shutdown timer, so the model's memory returns to the OS now
   /// instead of after the idle window. Idempotent and safe to call whether
@@ -549,6 +557,7 @@ class Qwen3AsrNativeTranscriptionService
     await _stopServer();
     _throwIfCancelled();
 
+    final loadStopwatch = Stopwatch()..start();
     final generation = _lifecycleGeneration;
     final QwenRuntimeSession session;
     try {
@@ -577,6 +586,8 @@ class Qwen3AsrNativeTranscriptionService
     }
     _session = session;
     _serverKey = key;
+    loadStopwatch.stop();
+    _lastLoadMs = loadStopwatch.elapsedMilliseconds;
     return session;
   }
 

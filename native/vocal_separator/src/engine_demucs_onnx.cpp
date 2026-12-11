@@ -144,6 +144,13 @@ EngineResult run_demucs_onnx(const EngineRequest &request,
     }
 
     const std::vector<Provider> attempts = attempts_for(options.provider);
+    // Per-segment diagnostics of the selected vocals source, filled from the
+    // successful attempt and carried into the result below.
+    std::vector<double> seg_out;
+    std::vector<double> seg_freq;
+    std::vector<double> seg_time;
+    std::vector<double> seg_peak;
+    std::vector<int64_t> seg_non_finite;
     for (std::size_t attempt = 0; attempt < attempts.size(); ++attempt)
     {
         const Provider provider = attempts[attempt];
@@ -185,7 +192,26 @@ EngineResult run_demucs_onnx(const EngineRequest &request,
                 [&callbacks](float fraction, const std::string &) {
                     callbacks.progress(fraction);
                 };
-            targets = demucsonnx::demucs_inference(*model, audio, progress);
+            demucsonnx::SegmentDiagnostics diagnostics;
+            targets = demucsonnx::demucs_inference(*model, audio, progress,
+                                                   &diagnostics);
+            // Keep only the selected vocals source's per-segment numbers.
+            const std::size_t index =
+                static_cast<std::size_t>(options.vocals_index);
+            const int sources = diagnostics.nb_sources > 0
+                                    ? diagnostics.nb_sources
+                                    : 1;
+            for (std::size_t segment = 0;
+                 segment * sources + index < diagnostics.out_rms.size();
+                 ++segment)
+            {
+                const std::size_t flat = segment * sources + index;
+                seg_out.push_back(diagnostics.out_rms[flat]);
+                seg_freq.push_back(diagnostics.freq_rms[flat]);
+                seg_time.push_back(diagnostics.time_rms[flat]);
+                seg_peak.push_back(diagnostics.peak[flat]);
+                seg_non_finite.push_back(diagnostics.non_finite[flat]);
+            }
         }
         catch (const std::exception &e)
         {
@@ -208,6 +234,11 @@ EngineResult run_demucs_onnx(const EngineRequest &request,
         result.code = ExitCode::ok;
         result.vocals_left.resize(left.size());
         result.vocals_right.resize(right.size());
+        result.segment_out_rms = seg_out;
+        result.segment_freq_rms = seg_freq;
+        result.segment_time_rms = seg_time;
+        result.segment_peak = seg_peak;
+        result.segment_non_finite = seg_non_finite;
         for (Eigen::Index i = 0; i < frames; ++i)
         {
             result.vocals_left[static_cast<std::size_t>(i)] =

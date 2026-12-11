@@ -5,6 +5,7 @@
 #include "tensor.hpp"
 #include <Eigen/Dense>
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -20,6 +21,22 @@ Ort::RunOptions &default_run_options();
 
 // Define a type for your callback function
 using ProgressCallback = std::function<void(float, const std::string &)>;
+
+// LyricForge: per-inference-segment numeric diagnostics for every source,
+// collected when demucs_inference receives a diagnostics pointer. The paired
+// freq/time branch RMS values make CPU-vs-DirectML divergence classifiable
+// (uniform magnitude vs buffer-reuse structure vs one-branch divergence)
+// without recording any audio content.
+struct SegmentDiagnostics
+{
+    int nb_sources = 0;
+    // Flattened [segment * nb_sources + source].
+    std::vector<double> out_rms;
+    std::vector<double> freq_rms;
+    std::vector<double> time_rms;
+    std::vector<double> peak;
+    std::vector<int64_t> non_finite;
+};
 
 const int FREQ_BRANCH_LEN = 336;
 const int TIME_BRANCH_LEN_IN = 343980;
@@ -70,6 +87,15 @@ struct demucs_segment_buffers
     std::vector<Ort::Value> input_tensors;
     std::vector<Ort::Value> output_tensors;
 
+    // LyricForge: per-source diagnostics of the latest model_inference call
+    // (out/freq/time RMS of the merged and per-branch segment output, peak
+    // and non-finite counts), filled on every segment for SegmentDiagnostics.
+    std::vector<double> source_out_rms;
+    std::vector<double> source_freq_rms;
+    std::vector<double> source_time_rms;
+    std::vector<double> source_peak;
+    std::vector<int64_t> source_non_finite;
+
     // constructor for demucs_segment_buffers that takes int parameters
 
     // let's do pesky precomputing of the signal repadding to 1/4 hop
@@ -114,6 +140,13 @@ struct demucs_segment_buffers
             demucsonnx::default_allocator(),
             xt_onnx_out_shape.data(),
             xt_onnx_out_shape.size()));
+
+        // LyricForge: per-source diagnostics buffers for one segment.
+        source_out_rms.assign(nb_sources, 0.0);
+        source_freq_rms.assign(nb_sources, 0.0);
+        source_time_rms.assign(nb_sources, 0.0);
+        source_peak.assign(nb_sources, 0.0);
+        source_non_finite.assign(nb_sources, 0);
     };
 };
 
@@ -125,7 +158,8 @@ const float TRANSITION_POWER = 1.0;      // transition between segments
 
 Eigen::Tensor3dXf demucs_inference(struct demucs_model &model,
                                    const Eigen::MatrixXf &audio,
-                                   ProgressCallback cb);
+                                   ProgressCallback cb,
+                                   SegmentDiagnostics *diagnostics = nullptr);
 
 void model_inference(struct demucs_model &model,
                      struct demucsonnx::demucs_segment_buffers &buffers,

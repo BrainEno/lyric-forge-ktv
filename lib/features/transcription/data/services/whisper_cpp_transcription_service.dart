@@ -911,6 +911,12 @@ class WhisperCppTranscriptionService
   @override
   int? get lastProcessExitCode => _lastProcessExitCode;
 
+  /// whisper-cli runs one child process per inference and loads its model
+  /// inside that process, so load time is inseparable from inference time
+  /// and is not reported separately.
+  @override
+  int? get lastLoadMs => null;
+
   /// Serial-residency support: whisper-cli runs as per-inference children,
   /// so there is no resident model to unload. A stray active child is
   /// destroyed; the call is idempotent and safe with or without a run.

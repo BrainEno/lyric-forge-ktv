@@ -180,6 +180,27 @@ try {
     } else {
       $row.status = "FAIL"
     }
+    $profiles = @()
+    foreach ($segLine in @($stdout | Where-Object { "$_" -like "LF_SEG *" })) {
+      $seg = @{}
+      foreach ($token in ("$segLine" -replace "^LF_SEG ", "" -split " ")) {
+        $kv = $token -split "=", 2
+        if ($kv.Count -eq 2) {
+          $seg[$kv[0]] = [double]::Parse($kv[1], [System.Globalization.CultureInfo]::InvariantCulture)
+        }
+      }
+      if ($null -ne $seg["i"]) {
+        $profiles += [ordered]@{
+          index = $seg["i"]
+          outRms = $seg["out_rms"]
+          freqRms = $seg["freq_rms"]
+          timeRms = $seg["time_rms"]
+          peak = $seg["peak"]
+          nonFinite = $seg["nonfinite"]
+        }
+      }
+    }
+    if ($profiles.Count -gt 0) { $row.segmentProfiles = $profiles }
     $report.rows[$RowName] = $row
 
     # Stem audit: BOTH the process exit code AND the JSON ok field.
@@ -256,6 +277,30 @@ try {
       reason = "neither provider produced LF_STATS"
     }
   }
+
+  # --- Root-cause hypothesis classification (scores; never a verdict) -----
+  Write-Stage "Classifying CPU-vs-DML divergence (H1/H2/H3 hypothesis scores)"
+  $classification = [ordered]@{
+    status = "NOT_RUN"
+    reason = "classification needs python and the classifier tool"
+    rootCause = "not established"
+  }
+  $classifier = Join-Path $repoRoot "tools\\classify_separator_provider_divergence.py"
+  if ($Python -and (Test-Path $classifier)) {
+    $comparisonPath = Join-Path $runRoot "separation_provider_comparison.json"
+    $report | ConvertTo-Json -Depth 8 | Set-Content -Path $comparisonPath -Encoding UTF8
+    $classJson = & $Python $classifier --comparison $comparisonPath 2>$null
+    try {
+      $classification = $classJson | ConvertFrom-Json
+    } catch {
+      $classification = [ordered]@{
+        status = "FAIL"
+        reason = "unparsable classifier JSON"
+        rootCause = "not established"
+      }
+    }
+  }
+  $report.rows["rootCauseClassification"] = $classification
 
   $failed = $false
   foreach ($key in $report.rows.Keys) {

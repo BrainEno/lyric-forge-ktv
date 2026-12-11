@@ -149,6 +149,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
     _runs.noteDetail(engineId, role);
     try {
       final result = await engine.transcribe(request);
+      _noteLoad(engineId, engine);
       _runs.markCompleted(
         engineId,
         producedValidResult: result.lyrics.lines.isNotEmpty,
@@ -156,6 +157,7 @@ class HighQualityTranscriptionService implements TranscriptionService {
       );
       return result;
     } on Object catch (error) {
+      _noteLoad(engineId, engine);
       _runs.markFailed(
         engineId,
         detail: error.toString(),
@@ -180,6 +182,17 @@ class HighQualityTranscriptionService implements TranscriptionService {
       return (engine as AsrEngineRuntimeControl).lastProcessExitCode;
     }
     return null;
+  }
+
+  /// Records how long the engine's most recent cold load took, so per-task
+  /// reload cost is measurable instead of anecdotal.
+  void _noteLoad(String engineId, TranscriptionService engine) {
+    if (engine is AsrEngineRuntimeControl) {
+      final loadMs = (engine as AsrEngineRuntimeControl).lastLoadMs;
+      if (loadMs != null) {
+        _runs.noteLoad(engineId, loadMs);
+      }
+    }
   }
 
   Future<TranscriptionResult> _transcribeInner(

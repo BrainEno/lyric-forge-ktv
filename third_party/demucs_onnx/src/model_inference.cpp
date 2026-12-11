@@ -1,6 +1,7 @@
 #include "demucs.hpp"
 #include "dsp.hpp"
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -225,12 +226,47 @@ void demucsonnx::model_inference(
 
         // copy target waveform into all 4 dims of targets_out
         // summing with xt_3d in the process to merge the time and frequency branches
+        // LyricForge: accumulate per-source diagnostics for this segment so
+        // CPU-vs-DML divergence is classifiable from the two branches.
+        double out_sum_sq = 0.0;
+        double freq_sum_sq = 0.0;
+        double time_sum_sq = 0.0;
+        double segment_peak = 0.0;
+        int64_t segment_non_finite = 0;
         for (int j = 0; j < 2; ++j)
         {
             for (int k = 0; k < buffers.segment_samples; ++k)
             {
-                buffers.targets_out(source, j, k) = padded_waveform(j, buffers.pad + k) + xt_3d[source](j, k);
+                const float freq_value = padded_waveform(j, buffers.pad + k);
+                const float time_value = xt_3d[source](j, k);
+                // Keep the merge in float so the audio path is bit-identical
+                // to the pre-diagnostics build; only the stats use doubles.
+                const float merged = freq_value + time_value;
+                buffers.targets_out(source, j, k) = merged;
+                if (std::isfinite(merged) && std::isfinite(freq_value) &&
+                    std::isfinite(time_value))
+                {
+                    out_sum_sq += merged * merged;
+                    freq_sum_sq += freq_value * freq_value;
+                    time_sum_sq += time_value * time_value;
+                    segment_peak = std::max(
+                        segment_peak,
+                        static_cast<double>(std::fabs(merged)));
+                }
+                else
+                {
+                    ++segment_non_finite;
+                }
             }
         }
+        const double segment_samples = 2.0 * buffers.segment_samples;
+        buffers.source_out_rms[source] =
+            std::sqrt(out_sum_sq / segment_samples);
+        buffers.source_freq_rms[source] =
+            std::sqrt(freq_sum_sq / segment_samples);
+        buffers.source_time_rms[source] =
+            std::sqrt(time_sum_sq / segment_samples);
+        buffers.source_peak[source] = segment_peak;
+        buffers.source_non_finite[source] = segment_non_finite;
     }
 }

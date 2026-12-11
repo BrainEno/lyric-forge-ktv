@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/audio_asset.dart';
+import 'package:lyric_forge_ktv/features/project/domain/models/lyric_document.dart';
 import 'package:lyric_forge_ktv/features/project/domain/models/project_manifest.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/high_quality_transcription_service.dart';
 import 'package:lyric_forge_ktv/features/transcription/data/services/local_project_vocal_separator.dart';
@@ -366,6 +367,10 @@ void main() {
           'processingMs': stopwatch.elapsedMilliseconds,
           'audioEndMs': audioMs,
           'realtimeFactorBasis': 'processingMs / audioEndMs (last row end)',
+          'durationProvenance':
+              'audioEndMs = end of the last lyric row; decoded audio '
+              'duration and container duration are different measurement '
+              'objects recorded by tools/asr_sample_timeline.py',
           if (audioMs > 0)
             'realtimeFactor': double.parse(
               (stopwatch.elapsedMilliseconds / audioMs).toStringAsFixed(3),
@@ -377,10 +382,14 @@ void main() {
           // Counts only: recognised text stays on this machine. Definitions
           // match the editor UI exactly — unscored is never low confidence.
           'confidenceCounts': confidenceCounts(lines),
+          // Per-engine reload/load/unload totals from the run ledger: the
+          // serial strategy's per-chunk reload cost becomes measurable.
+          'engineResidency': engineResidency(engineRuns),
           'gates': [for (final gate in gates) gate.toJson()],
           'evidence': evidence,
         };
         await _writeReport(reportDirectory, report);
+        await _writeRecognizedText(reportDirectory, lines);
         // ignore: avoid_print
         print('acceptance report: ${jsonEncode(report)}');
 
@@ -743,6 +752,25 @@ Future<void> _writeReport(String directory, Map<String, Object?> report) async {
   );
   await file.writeAsString(
     const JsonEncoder.withIndent('  ').convert(report),
+    flush: true,
+  );
+}
+
+/// Local-only artifact for the CER/WER stage: the recognised text as plain
+/// lines next to the report. It stays on this machine (never committed) and
+/// is consumed by tools/asr_audio_probe.py cer against the hand-verified
+/// reference.
+Future<void> _writeRecognizedText(
+  String directory,
+  List<LyricLine> lines,
+) async {
+  final target = Directory(directory);
+  await target.create(recursive: true);
+  final file = File(
+    '${target.path}${Platform.pathSeparator}recognized_lyrics.txt',
+  );
+  await file.writeAsString(
+    '${lines.map((line) => line.text).join('\n')}\n',
     flush: true,
   );
 }

@@ -5,6 +5,7 @@
 
 #include "cli_options.hpp"
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -34,6 +35,14 @@ struct EngineResult
     std::string error;
     std::vector<float> vocals_left;
     std::vector<float> vocals_right;
+    // Per-inference-segment diagnostics of the selected vocals source, in
+    // segment order (see report.hpp LF_SEG). Provider-divergence evidence;
+    // empty when the engine ran without diagnostics.
+    std::vector<double> segment_out_rms;
+    std::vector<double> segment_freq_rms;
+    std::vector<double> segment_time_rms;
+    std::vector<double> segment_peak;
+    std::vector<int64_t> segment_non_finite;
 };
 
 using Engine = std::function<EngineResult(const EngineRequest &,

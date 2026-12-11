@@ -386,9 +386,24 @@ void test_protocol_lines()
     stats.vocals_rms = 0.125;
     stats.accompaniment_rms = 0.2;
     stats.seconds = 12.5;
+    stats.peak = 0.75;
+    stats.non_finite = 2;
     CHECK(lfsep::stats_line(stats) ==
           "LF_STATS mix_rms=0.250000 vocals_rms=0.125000 "
-          "accompaniment_rms=0.200000 seconds=12.500");
+          "accompaniment_rms=0.200000 seconds=12.500 "
+          "peak=0.750000 nonFinite=2");
+    lfsep::SegmentStats segment;
+    segment.out_rms = 0.5;
+    segment.freq_rms = 0.25;
+    segment.time_rms = 0.125;
+    segment.peak = 0.75;
+    segment.non_finite = 1;
+    stats.segments.push_back(segment);
+    const std::vector<std::string> seg_lines = lfsep::segment_lines(stats);
+    CHECK(seg_lines.size() == 1);
+    CHECK(seg_lines[0] ==
+          "LF_SEG i=0 out_rms=0.500000 freq_rms=0.250000 "
+          "time_rms=0.125000 peak=0.750000 nonfinite=1");
     CHECK(lfsep::rms({}) == 0.0);
     CHECK(std::fabs(lfsep::rms({0.5f, -0.5f}) - 0.5) < 1e-9);
     CHECK((lfsep::subtract({1.0f, 0.5f}, {0.25f, 0.5f}) ==

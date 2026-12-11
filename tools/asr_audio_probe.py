@@ -459,14 +459,23 @@ def command_self_test(_args):
 
 
 def _normalize_text(text):
-    """Lowercase and keep only letters, digits and CJK characters.
+    """Lowercase and keep only letters, digits and CJK *characters*.
 
-    Punctuation and whitespace differences are not recognition errors; the
-    normalization is documented so numbers are reproducible. Text itself is
-    never printed by this tool."""
+    CJK punctuation (。、！…) and ASCII punctuation are not recognition
+    errors, so they are dropped along with whitespace; the normalisation is
+    documented so numbers are reproducible. Text itself is never printed by
+    this tool."""
     out = []
     for ch in text.lower():
-        if ch.isalnum() or ord(ch) >= 0x2E80:
+        code = ord(ch)
+        cjk_char = (
+            0x3040 <= code <= 0x30FF  # kana
+            or 0x3400 <= code <= 0x9FFF  # CJK ideographs
+            or 0xAC00 <= code <= 0xD7AF  # hangul
+            or 0xF900 <= code <= 0xFAFF  # compatibility ideographs
+            or code >= 0x20000
+        )
+        if ch.isalnum() or cjk_char:
             out.append(ch)
     return "".join(out)
 
@@ -510,12 +519,25 @@ def command_cer(args):
     ref_chars = _normalize_text(reference)
     hyp_words = _words(recognized)
     ref_words = _words(reference)
+    if not ref_chars:
+        # An empty reference has no denominator: reporting 0 here would be a
+        # fabricated CER/WER. The five-state contract says NOT_AVAILABLE.
+        return {
+            "ok": False,
+            "status": "NOT_AVAILABLE",
+            "cer": None,
+            "wer": None,
+            "reason": "hand-verified reference is empty after normalisation; "
+            "CER/WER must not be reported",
+            "note": "numbers only; recognised and reference text are never printed",
+        }
     char_ed = _edit_distance(hyp_chars, ref_chars)
     word_ed = _edit_distance(hyp_words, ref_words)
     return {
         "ok": True,
-        "cer": round(char_ed / max(1, len(ref_chars)), 4),
-        "wer": round(word_ed / max(1, len(ref_words)), 4),
+        "status": "computed",
+        "cer": round(char_ed / len(ref_chars), 4),
+        "wer": round(word_ed / len(ref_words), 4) if ref_words else None,
         "charEditDistance": char_ed,
         "refChars": len(ref_chars),
         "hypChars": len(hyp_chars),
