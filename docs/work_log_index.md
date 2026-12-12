@@ -20,6 +20,8 @@
 
 ## Recent work areas
 
+- **Online-proofread decision gap (2026-12-11):** the 一键校对 domain pipeline (search → matcher → safe-batch apply, local timeline kept) is complete; the plan closes a silent-exception hole in `_runProofreadPass`, adds pre-apply word-diff previews and batch grey-zone decisions (P1), and proposes an in-app MCP server so the user's local agent makes the semantic calls over the same propose/apply primitives (P2). See the [judgment plan](lyric_proofread_judgment_plan.md) and the [2026-12-11 16:30 entry](log/entries/2026-12-11-1630-map-online-proofread-decision-gap.md).
+
 - **Editor strip spacing and row audition (2026-12-11):** the 校对 page control strip is grouped (playback / review / timing / proofreading) with the D-087 `AppSpacing` group rhythm and token-only padding; the row audition button now loads the audio before playing, so a restored session (queue filled, nothing loaded) no longer leaves it dead, and every audition click ends in playback or a visible message. See the [2026-12-11 14:30 entry](log/entries/2026-12-11-1430-editor-strip-spacing-and-row-audition-fix.md).
 
 - **Reference ForcedAligner review (#319):** V2 supports separately selected reference alignment times and bounded absolute-time audition on the verified active local audio source; audio/project checks are point-in-time, and real-audio accuracy and native accessibility remain open.
